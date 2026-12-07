@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tecnoquito",
+  "account_id": "d5df01afa9f3a89a7588c50212cd46a4",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
@@ -21,12 +22,11 @@
     "logs": { "enabled": true, "head_sampling_rate": 1 },
     "traces": { "enabled": true, "head_sampling_rate": 1 }
   },
-  // Sustituir database_id tras `wrangler d1 create tecnoquito` antes del primer deploy remoto.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "tecnoquito",
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_id": "4a571f89-b61b-4c39-bf22-17d5c9894d0d",
       "migrations_dir": "migrations"
     }
   ],
