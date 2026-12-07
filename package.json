@@ -1,0 +1,17 @@
+{
+  "name": "tecnoquito-cloudfare",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@tecnoquito/worker",
+    "build": "npm run build:web --workspace=@tecnoquito/mobile",
+    "deploy": "npm run deploy --workspace=@tecnoquito/worker",
+    "test": "npm test --workspace=@tecnoquito/worker && npm test --workspace=@tecnoquito/mobile",
+    "types": "npm run types --workspace=@tecnoquito/worker"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

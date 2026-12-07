@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "TecnoQuito",
+    "slug": "tecnoquito",
+    "scheme": "tecnoquito",
+    "orientation": "portrait",
+    "platforms": ["ios", "android", "web"],
+    "web": { "bundler": "metro" },
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}

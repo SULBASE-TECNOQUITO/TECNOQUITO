@@ -1,0 +1,26 @@
+{
+  "name": "@tecnoquito/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "web": "expo start --web",
+    "test": "node --experimental-strip-types --test src/api.test.ts src/surfaces.test.ts",
+    "build:web": "expo export -p web && rm -rf ../worker/public && mkdir -p ../worker/public && cp -r dist/. ../worker/public/"
+  },
+  "dependencies": {
+    "expo": "~57.0.14",
+    "expo-constants": "~57.0.12",
+    "expo-linking": "~57.0.6",
+    "expo-router": "~57.0.14",
+    "expo-secure-store": "~15.0.8",
+    "expo-status-bar": "~57.0.1",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.2",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.0",
+    "react-native-web": "^0.21.2"
+  }
+}

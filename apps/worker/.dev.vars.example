@@ -1,0 +1,3 @@
+BETTER_AUTH_SECRET=cambia-esto-por-32-caracteres-minimo
+# Vacío desactiva Turnstile en local. En producción: secreto real del widget.
+TURNSTILE_SECRET=

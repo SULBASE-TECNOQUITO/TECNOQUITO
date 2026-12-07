@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+*.log
+.DS_Store
+apps/worker/worker-configuration.d.ts
+apps/mobile/.expo/
+apps/mobile/dist/
+apps/worker/public/
+.env
+.env.local

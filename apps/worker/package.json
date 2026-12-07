@@ -1,0 +1,21 @@
+{
+  "name": "@tecnoquito/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy --name tecnoquito --keep-vars && wrangler d1 migrations apply tecnoquito --remote",
+    "test": "vitest run",
+    "types": "wrangler types",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.4.0",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.50.0"
+  },
+  "dependencies": {
+    "better-auth": "^1.7.30"
+  }
+}
