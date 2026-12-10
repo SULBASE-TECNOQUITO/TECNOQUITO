@@ -1,0 +1,5 @@
+# Plantilla de 1Password CLI para generar apps/worker/.dev.vars en local.
+# Uso: npm run env:pull
+# Ítem "tecnoquito-worker (local)" referenciado por ID
+BETTER_AUTH_SECRET={{ op://Tecnoquito/glg6q263pojnchlcfydkjdrnsq/credential }}
+TURNSTILE_SECRET=""

@@ -4,10 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy --name tecnoquito --keep-vars && wrangler d1 migrations apply tecnoquito --remote && wrangler r2 object put tecnoquito-media/templates/service-sheet/informe-tecnico-servicio.docx --file=./assets/informe-tecnico-servicio.docx --content-type=application/vnd.openxmlformats-officedocument.wordprocessingml.document --remote",
+    "deploy": "wrangler d1 migrations apply tecnoquito --remote && wrangler deploy --name tecnoquito --keep-vars && wrangler r2 object put tecnoquito-media/templates/service-sheet/informe-tecnico-servicio.docx --file=./assets/informe-tecnico-servicio.docx --content-type=application/vnd.openxmlformats-officedocument.wordprocessingml.document --remote",
+    "deploy:staging": "wrangler d1 migrations apply tecnoquito-staging --env staging --remote && wrangler deploy --env staging --keep-vars && wrangler r2 object put tecnoquito-media-staging/templates/service-sheet/informe-tecnico-servicio.docx --file=./assets/informe-tecnico-servicio.docx --content-type=application/vnd.openxmlformats-officedocument.wordprocessingml.document --remote",
     "test": "vitest run",
     "types": "wrangler types",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "env:pull": "op inject -i .dev.vars.op -o .dev.vars --force"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.0",
