@@ -39,5 +39,34 @@
   ],
   "ai": {
     "binding": "AI"
+  },
+  "env": {
+    "staging": {
+      "name": "tecnoquito-staging",
+      "vars": {
+        "BETTER_AUTH_URL": "https://tecnoquito-staging.sistemas-d5d.workers.dev",
+        "RESEND_FROM": "TecnoQuito <onboarding@resend.dev>"
+      },
+      "secrets": {
+        "required": ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET"]
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "tecnoquito-staging",
+          "database_id": "1703ed97-626f-4476-9000-8e15d502c052",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "tecnoquito-media-staging"
+        }
+      ],
+      "ai": {
+        "binding": "AI"
+      }
+    }
   }
 }
