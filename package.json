@@ -8,17 +8,10 @@
     "dev": "npm run dev --workspace=@tecnoquito/worker",
     "build": "npm run build:web --workspace=@tecnoquito/mobile",
     "deploy": "npm run deploy --workspace=@tecnoquito/worker",
-    "deploy:staging": "npm run deploy:staging --workspace=@tecnoquito/worker",
-    "check": "npm run check --workspace=@tecnoquito/worker",
     "test": "npm test --workspace=@tecnoquito/worker && npm test --workspace=@tecnoquito/mobile",
-    "types": "npm run types --workspace=@tecnoquito/worker",
-    "env:pull": "npm run env:pull --workspace=@tecnoquito/worker"
+    "types": "npm run types --workspace=@tecnoquito/worker"
   },
   "engines": {
     "node": ">=20"
-  },
-  "allowScripts": {
-    "esbuild@0.28.2": true,
-    "workerd@1.20261203.1": true
   }
 }
