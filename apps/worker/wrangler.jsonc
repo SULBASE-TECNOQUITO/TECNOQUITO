@@ -7,7 +7,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "BETTER_AUTH_URL": "https://tecnoquito.sistemas-d5d.workers.dev",
-    "RESEND_FROM": "TecnoQuito <onboarding@resend.dev>"
+    "RESEND_FROM": "TecnoQuito <no-reply@sulbase.com>"
   },
   "secrets": {
     "required": ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET"]
