@@ -1,29 +1,23 @@
-import { useState } from "react";
-import { clusterRoutes, publishRoute } from "../../src/api";
-import { readToken } from "../../src/session";
-import { Button, Note, Screen } from "../../src/ui";
+import { useEffect } from "react";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
+import { stitch, type } from "../../src/theme";
 
+/** La asignación de ruta vive en el Dashboard (mapa + técnicos). */
 export default function Rutas() {
-  const [message, setMessage] = useState("");
-
-  async function publish() {
-    const token = await readToken();
-    if (!token) return;
-    try {
-      const clustered = await clusterRoutes(token);
-      const date = new Date().toISOString().slice(0, 10);
-      const result = await publishRoute(token, date, clustered.groups);
-      setMessage(`${result.date} · ${result.status} · ${clustered.groups.length} grupos`);
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : "No se pudo publicar");
-    }
-  }
+  useEffect(() => {
+    router.replace("/office");
+  }, []);
 
   return (
-    <Screen title="Rutas">
-      <Note text="Agrupa las visitas pedidas y publica el plan del día." />
-      <Button label="Agrupar y publicar" onPress={() => void publish()} />
-      {message ? <Note text={message} /> : null}
-    </Screen>
+    <View style={styles.root}>
+      <ActivityIndicator color={stitch.primary} />
+      <Text style={styles.text}>Abriendo asignación en el mapa…</Text>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, backgroundColor: stitch.background },
+  text: { ...type.bodyMd, color: stitch.secondary },
+});

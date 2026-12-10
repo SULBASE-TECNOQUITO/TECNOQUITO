@@ -1,6 +1,18 @@
 import { createAuth } from "./auth";
 import { handleBusiness } from "./business";
-import { bootstrapSupervisor, inviteUser } from "./users";
+import { handleMcp } from "./mcp";
+import {
+  acceptMyTerms,
+  bootstrapSupervisor,
+  changeMyPassword,
+  getMe,
+  getTerms,
+  inviteUser,
+  setMyNotifications,
+  setUserImage,
+  updateMe,
+  updateTerms,
+} from "./users";
 
 function log(fields: Record<string, string | number | boolean>) {
   console.log(JSON.stringify(fields));
@@ -25,9 +37,15 @@ async function health(env: Env, requestId: string): Promise<Response> {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     const requestId = crypto.randomUUID();
+
+    if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) {
+      const response = await handleMcp(request, env, ctx);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
 
     if (request.method === "GET" && url.pathname === "/health") {
       return health(env, requestId);
@@ -47,6 +65,55 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/v1/users/invite") {
       const response = await inviteUser(env, request);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    const userImage = url.pathname.match(/^\/v1\/users\/([^/]+)\/image$/);
+    if (request.method === "PUT" && userImage) {
+      const response = await setUserImage(env, request, decodeURIComponent(userImage[1]!));
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "GET" && url.pathname === "/v1/me") {
+      const response = await getMe(env, request);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "PUT" && url.pathname === "/v1/me") {
+      const response = await updateMe(env, request);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/me/password") {
+      const response = await changeMyPassword(env, request);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/me/notifications") {
+      const response = await setMyNotifications(env, request);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/me/terms") {
+      const response = await acceptMyTerms(env, request);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "GET" && url.pathname === "/v1/terms") {
+      const response = await getTerms(env);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "PUT" && url.pathname === "/v1/terms") {
+      const response = await updateTerms(env, request);
       log({ requestId, route: url.pathname, status: response.status });
       return response;
     }

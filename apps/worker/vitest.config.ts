@@ -17,6 +17,7 @@ export default defineConfig(async () => {
             BETTER_AUTH_URL: "http://example.com",
             BETTER_AUTH_SECRET: "test-secret-at-least-32-characters-long",
             TURNSTILE_SECRET: "",
+            RESEND_FROM: "TecnoQuito <onboarding@resend.dev>",
           },
         },
       }),

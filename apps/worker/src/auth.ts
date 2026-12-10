@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { bearer, captcha } from "better-auth/plugins";
-import { queueMail } from "./mail";
+import { queueMailWithLink } from "./mail";
 
 export function createAuth(env: Env) {
   const secret = env.TURNSTILE_SECRET?.trim();
@@ -9,12 +9,24 @@ export function createAuth(env: Env) {
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: [env.BETTER_AUTH_URL],
+    // Sesión de 30 días que se renueva a diario mientras la app se use (por defecto eran 7 días).
+    session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
       minPasswordLength: 8,
       sendResetPassword: async ({ user, url }) => {
-        await queueMail(env, user.email, "Restablece tu contraseña", url);
+        const name = (user.name || "").trim();
+        await queueMailWithLink(env, user.email, "Restablece tu contraseña", {
+          title: "Restablece tu contraseña",
+          preheader: "Elige una nueva clave para entrar a TecnoQuito.",
+          intro: name
+            ? `Hola ${name}, recibimos una solicitud para restablecer tu contraseña. Usa el botón para elegir una nueva.`
+            : "Recibimos una solicitud para restablecer tu contraseña. Usa el botón para elegir una nueva.",
+          link: url,
+          cta: "Elegir nueva contraseña",
+          outro: "El enlace vence en 1 hora. Si no pediste este cambio, puedes ignorar este correo.",
+        });
       },
     },
     user: {

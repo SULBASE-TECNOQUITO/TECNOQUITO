@@ -37,6 +37,12 @@ export async function readUploadToken(env: Env, token: string): Promise<{ key: s
   return { key, contentType };
 }
 
+/** Images stay small; Word templates/reports can be larger. */
+export function maxUploadBytes(key: string): number {
+  if (key.startsWith("templates/") || key.startsWith("reports/")) return 8_000_000;
+  return 2_000_000;
+}
+
 export async function putObject(env: Env, key: string, bytes: ArrayBuffer, contentType: string): Promise<void> {
   await env.MEDIA.put(key, bytes, { httpMetadata: { contentType } });
 }

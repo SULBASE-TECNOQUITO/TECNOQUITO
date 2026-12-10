@@ -1,20 +1,24 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Text, StyleSheet } from "react-native";
 import { router } from "expo-router";
 import { loadTickets, type Ticket } from "./api";
+import { EmptyBanner, Screen, TicketCard } from "./chrome";
 import { readToken } from "./session";
-import { Line, Note, Screen } from "./ui";
+import { stitch, type } from "./theme";
 
 export function TicketList({
   title,
   note,
   base,
   filter,
+  empty,
   footer,
 }: {
   title: string;
   note: string;
   base: "/tech/ticket" | "/office/ticket";
   filter: (ticket: Ticket) => boolean;
+  empty: string;
   footer?: ReactNode;
 }) {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -25,8 +29,7 @@ export function TicketList({
       const token = await readToken();
       if (!token) return;
       try {
-        const rows = (await loadTickets(token)).tickets.filter(filter);
-        setTickets(rows);
+        setTickets((await loadTickets(token)).tickets.filter(filter));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error");
       }
@@ -34,18 +37,20 @@ export function TicketList({
   }, []);
 
   return (
-    <Screen title={title}>
-      <Note text={note} />
-      {error ? <Note text={error} /> : null}
+    <Screen>
+      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.sub}>{note}</Text>
+      {error ? <Text style={styles.sub}>{error}</Text> : null}
+      {tickets.length === 0 && !error ? <EmptyBanner message={empty} /> : null}
       {tickets.map((ticket) => (
-        <Line
-          key={ticket.id}
-          text={`${ticket.number} · ${ticket.visit_status ?? ticket.supply_status ?? ticket.type}`}
-          onPress={() => router.push(`${base}/${ticket.id}`)}
-        />
+        <TicketCard key={ticket.id} ticket={ticket} onPress={() => router.push(`${base}/${ticket.id}`)} />
       ))}
-      {tickets.length === 0 && !error ? <Note text="Nada en esta lista." /> : null}
       {footer}
     </Screen>
   );
 }
+
+const styles = StyleSheet.create({
+  title: { ...type.headlineLg, color: stitch.onSurface },
+  sub: { ...type.bodyMd, color: stitch.secondary, marginTop: -8 },
+});

@@ -21,14 +21,21 @@ async function files(dir: string): Promise<string[]> {
 test("las tres superficies existen y ninguna importa Supabase", async () => {
   for (const relative of [
     "app/client/index.tsx",
-    "app/client/equipos.tsx",
+    "app/client/equipos/index.tsx",
     "app/client/servicios.tsx",
+    "app/client/catalogo/index.tsx",
+    "app/client/catalogo/[id].tsx",
     "app/tech/index.tsx",
+    "app/tech/tickets.tsx",
     "app/tech/historial.tsx",
     "app/office/index.tsx",
-    "app/office/clientes.tsx",
-    "app/office/catalogo.tsx",
+    "app/office/clientes/index.tsx",
+    "app/office/clientes/[id]/index.tsx",
+    "app/office/clientes/[id]/sede/[locationId].tsx",
+    "app/office/catalogo/index.tsx",
+    "app/office/catalogo/nuevo.tsx",
     "app/office/rutas.tsx",
+    "app/office/sede.tsx",
   ]) {
     await readFile(path.join(root, relative), "utf8");
   }

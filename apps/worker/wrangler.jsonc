@@ -6,7 +6,8 @@
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
-    "BETTER_AUTH_URL": "https://tecnoquito.sistemas-d5d.workers.dev"
+    "BETTER_AUTH_URL": "https://tecnoquito.sistemas-d5d.workers.dev",
+    "RESEND_FROM": "TecnoQuito <onboarding@resend.dev>"
   },
   "secrets": {
     "required": ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET"]
@@ -35,5 +36,8 @@
       "binding": "MEDIA",
       "bucket_name": "tecnoquito-media"
     }
-  ]
+  ],
+  "ai": {
+    "binding": "AI"
+  }
 }

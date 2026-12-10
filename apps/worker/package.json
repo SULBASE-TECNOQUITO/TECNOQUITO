@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy --name tecnoquito --keep-vars && wrangler d1 migrations apply tecnoquito --remote",
+    "deploy": "wrangler deploy --name tecnoquito --keep-vars && wrangler d1 migrations apply tecnoquito --remote && wrangler r2 object put tecnoquito-media/templates/service-sheet/informe-tecnico-servicio.docx --file=./assets/informe-tecnico-servicio.docx --content-type=application/vnd.openxmlformats-officedocument.wordprocessingml.document --remote",
     "test": "vitest run",
     "types": "wrangler types",
     "check": "tsc --noEmit"
@@ -16,6 +16,11 @@
     "wrangler": "^4.50.0"
   },
   "dependencies": {
-    "better-auth": "^1.7.30"
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "agents": "^0.35.1",
+    "better-auth": "^1.7.30",
+    "zod": "^4.6.7"
   }
 }

@@ -25,8 +25,8 @@ beforeAll(async () => {
     ).bind(now, now),
     env.DB.prepare(`insert into equipment_models (id, family, name, ppm) values ('m1', 'IM', 'IM', 30)`),
     env.DB.prepare(
-      `insert into equipment (id, company_id, model_id, serial, created_at) values
-       ('e1', 'c1', 'm1', 'SN1', ?), ('e2', 'c2', 'm1', 'SN2', ?)`,
+      `insert into equipment (id, company_id, location_id, model_id, serial, created_at) values
+       ('e1', 'c1', 'l1', 'm1', 'SN1', ?), ('e2', 'c2', 'l2', 'm1', 'SN2', ?)`,
     ).bind(now, now),
     env.DB.prepare(
       `insert into tickets (id, number, type, company_id, location_id, equipment_id, visit_status, technician_id, created_at, updated_at) values
@@ -45,6 +45,8 @@ describe("visibilidad", () => {
   it("el técnico solo ve visitas confirmadas asignadas", async () => {
     const rows = await visibleTickets(env.DB, { id: "tec", role: "technician", email: "t@example.com" });
     expect(rows.map((r) => r.id)).toEqual(["t1"]);
+    expect(rows[0]).toHaveProperty("latitude");
+    expect(rows[0]).toHaveProperty("longitude");
   });
 
   it("el supervisor ve todo", async () => {

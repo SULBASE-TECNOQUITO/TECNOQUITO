@@ -90,7 +90,7 @@ describe("auth", () => {
         body: JSON.stringify({
           email: "tecnico@example.com",
           name: "Técnico",
-          role: "technician",
+          phone: "+593991234567",
         }),
       }),
     );

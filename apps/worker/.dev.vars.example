@@ -1,3 +1,6 @@
 BETTER_AUTH_SECRET=cambia-esto-por-32-caracteres-minimo
 # Vacío desactiva Turnstile en local. En producción: secreto real del widget.
 TURNSTILE_SECRET=
+# Resend (opcional en local). Sin clave solo se guarda en outbox.
+RESEND_API_KEY=
+RESEND_FROM=TecnoQuito <onboarding@resend.dev>

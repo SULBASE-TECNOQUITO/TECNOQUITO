@@ -1,0 +1,16 @@
+INFORME TÉCNICO DE SERVICIO Nº {{ticket}}
+
+CLIENTE / EMPRESA | FECHA | HORA DE LLEGADA
+MODELO | SERIE DEL EQUIPO | HORA DE SALIDA
+CONTADOR COLOR | CONTADOR B/N
+
+1. FALLA REPORTADA
+2. CHECK LIST DE MANTENIMIENTO
+  1. Inspección visual\n  2. Limpieza de ADF\n  3. Tóner residual\n  4. Vidrio de exposición\n  5. Unidades de imagen (K, C, M, Y)\n  6. Lubricación manga del fusor\n  7. Rodillos de bandejas\n  8. Unidad de transferencia\n  9. Sensor ID
+  Niveles tóner: BK / CYAN / MAGENTA / AMARILLO / TIPO
+3. DETALLE DE TRABAJO REALIZADO (CAMBIO DE REPUESTOS)
+4. REPUESTOS DESGASTADOS O PRÓXIMOS A CAMBIO
+5. OBSERVACIONES
+6. RESULTADO
+Firmas: TÉCNICO RESPONSABLE | PERSONA QUE RECIBE
+FORMA DE PAGO

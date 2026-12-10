@@ -50,7 +50,7 @@ describe("esquema D1", () => {
       `insert into equipment_models (id, family, name, ppm) values ('im-c300', 'IM', 'IM C300', 30)`,
     ).run();
     await env.DB.prepare(
-      `insert into equipment (id, company_id, model_id, serial, created_at) values ('e1', 'c1', 'im-c300', 'SN1', ?)`,
+      `insert into equipment (id, company_id, location_id, model_id, serial, created_at) values ('e1', 'c1', 'l1', 'im-c300', 'SN1', ?)`,
     )
       .bind(now)
       .run();

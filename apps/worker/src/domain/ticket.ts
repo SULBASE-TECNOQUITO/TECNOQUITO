@@ -1,12 +1,31 @@
 const visitOrder = ["requested", "scheduled", "en_route", "on_site", "completed"] as const;
 const supplyOrder = ["requested", "preparing", "dispatched", "delivered"] as const;
 
+/** Ventana en que el cliente puede modificar el pedido tras crearlo. */
+export const CLIENT_EDIT_WINDOW_MS = 30 * 60 * 1000;
+
 function indexOf(list: readonly string[], value: string): number {
   return list.indexOf(value);
 }
 
 export function canCancelVisit(status: string): boolean {
   return status === "requested" || status === "scheduled";
+}
+
+/** Cliente: solo mientras sigue en solicitado y dentro de 30 min. */
+export function clientCanEditTicket(input: {
+  visitStatus: string | null;
+  supplyStatus: string | null;
+  createdAt: string | null | undefined;
+  nowMs?: number;
+}): boolean {
+  const open = input.visitStatus === "requested" || input.supplyStatus === "requested";
+  if (!open) return false;
+  if (!input.createdAt) return false;
+  const created = Date.parse(input.createdAt);
+  if (Number.isNaN(created)) return false;
+  const now = input.nowMs ?? Date.now();
+  return now - created < CLIENT_EDIT_WINDOW_MS;
 }
 
 export function canReassignVisit(status: string): boolean {

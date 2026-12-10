@@ -4,8 +4,17 @@
     "slug": "tecnoquito",
     "scheme": "tecnoquito",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "platforms": ["ios", "android", "web"],
-    "web": { "bundler": "metro" },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png",
+      "name": "TecnoQuito",
+      "shortName": "TecnoQuito",
+      "themeColor": "#f9f9f9",
+      "backgroundColor": "#f9f9f9",
+      "lang": "es"
+    },
     "plugins": ["expo-router", "expo-secure-store"]
   }
 }
