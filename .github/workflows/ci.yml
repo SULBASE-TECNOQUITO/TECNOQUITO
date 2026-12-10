@@ -33,14 +33,14 @@ jobs:
       - name: Typecheck
         run: npm run check
 
-      - name: Run tests
-        run: npm test
-
       - name: Build Expo Web bundle
         run: npm run build
+
+      - name: Run tests
+        run: npm test
 
       - name: Dry-run Worker deploy (production & staging)
         working-directory: apps/worker
         run: |
-          npx wrangler deploy --dry-run
+          npx wrangler deploy --dry-run --env=""
           npx wrangler deploy --env staging --dry-run

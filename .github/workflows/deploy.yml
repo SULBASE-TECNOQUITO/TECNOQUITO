@@ -47,11 +47,11 @@ jobs:
       - name: Typecheck
         run: npm run check
 
-      - name: Run tests
-        run: npm test
-
       - name: Build Expo Web bundle
         run: npm run build
+
+      - name: Run tests
+        run: npm test
 
       - name: Apply D1 migrations (staging)
         working-directory: apps/worker
@@ -106,11 +106,11 @@ jobs:
       - name: Typecheck
         run: npm run check
 
-      - name: Run tests
-        run: npm test
-
       - name: Build Expo Web bundle
         run: npm run build
+
+      - name: Run tests
+        run: npm test
 
       - name: Apply D1 migrations (production)
         working-directory: apps/worker
