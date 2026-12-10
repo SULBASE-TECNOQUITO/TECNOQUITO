@@ -44,6 +44,24 @@ No cargar `cf` CLI, `nextjs-on-cloudflare`, Sandbox ni Agents SDK salvo petició
 - Auth: Better Auth sobre D1. Cookie en web; Bearer desde el día uno para nativo.
 - Autorización en helpers del Worker (roles `client` | `technician` | `supervisor`). D1 no tiene RLS.
 
+## Flujo de trabajo (ramas, entornos, secretos y dependencias)
+
+- **Entornos:** existen tres entornos independientes con su propia base de datos D1 y bucket R2: **local** (en la PC del desarrollador), **staging** (borrador previo a producción, rama `staging`) y **producción** (usuarios reales, rama `main`).
+- **Ramas y PRs:**
+  - Nunca editar ni hacer push directo a `staging` ni a `main`.
+  - Cada cambio nuevo sale de una rama creada desde `staging`.
+  - Abrir PR hacia `staging` y esperar a que el check `Verify (typecheck, test, build)` esté en verde. Al fusionar, GitHub Actions despliega `staging` automáticamente y borra la rama del PR.
+  - Para pasar cambios a producción, abrir un PR de `staging` hacia `main` y fusionar **solo con confirmación explícita del usuario**. Al fusionar en `main`, GitHub Actions despliega producción.
+- **Secretos y 1Password:**
+  - **1Password** es la fuente de verdad para secretos y contraseñas (`op://Tecnoquito/...`). Nunca pegar secretos en el repo, ni en archivos commiteados, ni en `EXPO_PUBLIC_*`.
+  - **Local:** si hace falta correr el Worker en local, generar `apps/worker/.dev.vars` (ignorado por git) desde la plantilla `apps/worker/.dev.vars.op` con `npm run env:pull`. Al terminar o si no se usa, mantener `.dev.vars` borrado.
+  - **Staging y producción:** al desplegar (automático o manual vía `workflow_dispatch` en GitHub Actions), el workflow carga los secretos desde 1Password y los sincroniza con Cloudflare (`wrangler secret bulk`). Para rotar credenciales, actualizarlas en 1Password (y en el proveedor externo si corresponde) y ejecutar el workflow de deploy.
+- **Actualización de librerías (Dependabot):**
+  - `.github/dependabot.yml` revisa actualizaciones semanalmente.
+  - Las actualizaciones menores y de parche (`minor` y `patch`) se agrupan en un solo PR semanal para evitar ruido.
+  - Todos los PRs de Dependabot apuntan primero a `staging` para probarlos antes de pasar a `main`.
+  - No hay auto-merge, especialmente en versiones mayores (`major`), que se revisan manualmente antes de fusionar.
+
 ## Comandos esperados (cuando exista el Worker)
 
 ```bash
