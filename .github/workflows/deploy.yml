@@ -24,13 +24,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Load Cloudflare token from 1Password
+      - name: Load secrets from 1Password
         uses: 1password/load-secrets-action@v2
         with:
           export-env: true
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           CLOUDFLARE_API_TOKEN: op://Tecnoquito/ci/credential
+          BETTER_AUTH_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/credential
+          TURNSTILE_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/TURNSTILE_SECRET
+          RESEND_API_KEY: op://Tecnoquito/tecnoquito-worker (staging)/RESEND_API_KEY
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -61,6 +64,16 @@ jobs:
         working-directory: apps/worker
         run: npx wrangler deploy --env staging --keep-vars
 
+      - name: Sync Worker secrets from 1Password (staging)
+        working-directory: apps/worker
+        run: |
+          node -e '
+            const keys = ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET", "RESEND_API_KEY"];
+            const out = {};
+            for (const k of keys) out[k] = process.env[k] ?? "";
+            process.stdout.write(JSON.stringify(out));
+          ' | npx wrangler secret bulk --env staging
+
       - name: Upload service sheet template to R2 (staging)
         working-directory: apps/worker
         run: >
@@ -83,13 +96,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Load Cloudflare token from 1Password
+      - name: Load secrets from 1Password
         uses: 1password/load-secrets-action@v2
         with:
           export-env: true
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           CLOUDFLARE_API_TOKEN: op://Tecnoquito/ci/credential
+          BETTER_AUTH_SECRET: op://Tecnoquito/tecnoquito-worker (production)/credential
+          TURNSTILE_SECRET: op://Tecnoquito/tecnoquito-worker (production)/TURNSTILE_SECRET
+          RESEND_API_KEY: op://Tecnoquito/tecnoquito-worker (production)/RESEND_API_KEY
+          MCP_ADMIN_TOKEN: op://Tecnoquito/tecnoquito-worker (production)/MCP_ADMIN_TOKEN
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -119,6 +136,16 @@ jobs:
       - name: Deploy Worker (production)
         working-directory: apps/worker
         run: npx wrangler deploy --name tecnoquito --keep-vars
+
+      - name: Sync Worker secrets from 1Password (production)
+        working-directory: apps/worker
+        run: |
+          node -e '
+            const keys = ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET", "RESEND_API_KEY", "MCP_ADMIN_TOKEN"];
+            const out = {};
+            for (const k of keys) out[k] = process.env[k] ?? "";
+            process.stdout.write(JSON.stringify(out));
+          ' | npx wrangler secret bulk --name tecnoquito
 
       - name: Upload service sheet template to R2 (production)
         working-directory: apps/worker
