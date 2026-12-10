@@ -217,7 +217,7 @@ describe("flujo de negocio", () => {
       new Request(`${origin}/v1/catalog/categories`, {
         method: "POST",
         headers: headers({ cookie }),
-        body: JSON.stringify({ name: "Tambores" }),
+        body: JSON.stringify({ name: "Repuestos" }),
       }),
     );
     expect(custom.status).toBe(201);

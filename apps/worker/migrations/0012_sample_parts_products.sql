@@ -1,4 +1,7 @@
--- Insumos de ejemplo (usa categorías existentes: toners, tambores). Sin impresoras.
+-- Insumos de ejemplo (asegura categoría tambores y usa toners). Sin impresoras.
+insert or ignore into catalog_categories (id, name, protected, created_at) values
+  ('tambores', 'Tambores', 0, datetime('now'));
+
 insert or ignore into catalog_products (
   id, sku, name, category_id, brand_id, series_id, ppm, max_format_id,
   unit_cost, sale_price, stock_qty, in_stock, description, created_at, updated_at, image_key
