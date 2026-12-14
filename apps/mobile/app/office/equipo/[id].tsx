@@ -118,9 +118,9 @@ export default function TecnicoDetalle() {
   if (!tech) {
     return (
       <Screen>
-        <Pressable onPress={() => router.back()} style={styles.back} hitSlop={8}>
+        <Pressable onPress={() => router.navigate("/office/perfil")} style={styles.back} hitSlop={8}>
           <Icon name="arrow-back" size={22} color={stitch.onSurface} />
-          <Text style={styles.backText}>Equipo</Text>
+          <Text style={styles.backText}>Perfil</Text>
         </Pressable>
         <Text style={styles.error}>{error || "Técnico no encontrado"}</Text>
       </Screen>
@@ -129,9 +129,9 @@ export default function TecnicoDetalle() {
 
   return (
     <Screen>
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={8}>
+      <Pressable onPress={() => router.navigate("/office/perfil")} style={styles.back} hitSlop={8}>
         <Icon name="arrow-back" size={22} color={stitch.onSurface} />
-        <Text style={styles.backText}>Equipo</Text>
+        <Text style={styles.backText}>Perfil</Text>
       </Pressable>
 
       <Card style={styles.hero}>
