@@ -36,6 +36,8 @@ import {
   splitPersonName,
   validateNationalPhone,
 } from "./phone-countries";
+import { OfficeTeamPanel } from "./office-team-panel";
+import { OfficeTermsPanel } from "./office-terms-panel";
 import { PhoneField } from "./phone-field";
 import { pickImageFile } from "./pick-media";
 import { clearToken, rememberProfile, readToken } from "./session";
@@ -43,7 +45,7 @@ import { SentSuccessOverlay } from "./sent-success";
 import { SignaturePad } from "./signature-pad";
 import { cardShadow, radius, space, stitch, type } from "./theme";
 
-type Panel = "none" | "edit" | "password" | "invite" | "signature";
+type Panel = "none" | "edit" | "password" | "invite" | "signature" | "team" | "terms";
 
 function dataUrlToBlob(dataUrl: string): Blob {
   const [meta, data] = dataUrl.split(",");
@@ -835,6 +837,10 @@ export function ProfileScreen({
         </Card>
       ) : null}
 
+      {panel === "team" && allowInvite ? <OfficeTeamPanel onCancel={() => void closePanel()} /> : null}
+
+      {panel === "terms" && allowOrgHq ? <OfficeTermsPanel onCancel={() => void closePanel()} /> : null}
+
       {panel === "none" ? (
         <>
           <Card style={styles.menuCard}>
@@ -875,7 +881,10 @@ export function ProfileScreen({
               <ProfileRow
                 icon="groups"
                 label="Equipo TecnoQuito"
-                onPress={() => router.push("/office/equipo")}
+                onPress={() => {
+                  setError("");
+                  setPanel("team");
+                }}
               />
               <ProfileRow
                 icon="person-add"
@@ -887,7 +896,10 @@ export function ProfileScreen({
                 <ProfileRow
                   icon="description"
                   label="Términos y condiciones"
-                  onPress={() => router.push("/office/terminos")}
+                  onPress={() => {
+                    setError("");
+                    setPanel("terms");
+                  }}
                   last
                 />
               ) : null}
