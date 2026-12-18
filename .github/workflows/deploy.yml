@@ -55,6 +55,7 @@ jobs:
 
       - name: Build Expo Web bundle
         env:
+          EXPO_PUBLIC_API_URL: https://tecnoquito-staging.sistemas-d5d.workers.dev
           EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ env.GOOGLE_CLIENT_ID }}
         run: npm run build
 
