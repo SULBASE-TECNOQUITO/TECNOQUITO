@@ -17,6 +17,7 @@ import { Link, router } from "expo-router";
 import { homeFor, isAuthError, loadMe, loadSession, signIn } from "../src/api";
 import { clearToken, readToken, rememberProfile, saveToken } from "../src/session";
 import { BrandBoot, markBrandBootShown } from "../src/brand-boot";
+import { GoogleSignInButton } from "../src/google-sign-in-button";
 
 const RED = "#e60012";
 const RED_DEEP = "#b7000c";
@@ -180,16 +181,32 @@ export default function Login() {
     setInstallHint("Abre esta página en Chrome y toca el menú ⋮ → «Instalar aplicación».");
   }
 
+  async function finishSignIn(token: string) {
+    await saveToken(token);
+    const session = await loadSession(token);
+    rememberProfile(session);
+    const me = await loadMe(token).catch(() => null);
+    router.replace((me?.requiresTermsAcceptance ? "/terms" : homeFor(session.role)) as "/");
+  }
+
   async function submit() {
     setError("");
     setBusy(true);
     try {
       const token = await signIn(email.trim(), password);
-      await saveToken(token);
-      const session = await loadSession(token);
-      rememberProfile(session);
-      const me = await loadMe(token).catch(() => null);
-      router.replace((me?.requiresTermsAcceptance ? "/terms" : homeFor(session.role)) as "/");
+      await finishSignIn(token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo entrar");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onGoogleToken(token: string) {
+    setError("");
+    setBusy(true);
+    try {
+      await finishSignIn(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo entrar");
     } finally {
@@ -259,6 +276,11 @@ export default function Login() {
               >
                 <Text style={styles.buttonText}>{busy ? "Entrando…" : "Entrar"}</Text>
               </Pressable>
+              <GoogleSignInButton
+                disabled={busy}
+                onSuccess={onGoogleToken}
+                onError={(message) => setError(message)}
+              />
               <Link href="/forgot-password" style={styles.link}>
                 ¿Olvidaste tu contraseña?
               </Link>

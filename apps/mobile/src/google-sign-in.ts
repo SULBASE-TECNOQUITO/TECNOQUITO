@@ -1,0 +1,75 @@
+import * as WebBrowser from "expo-web-browser";
+import { Platform } from "react-native";
+import { apiUrl } from "./api";
+
+WebBrowser.maybeCompleteAuthSession();
+
+export type AuthProviders = { google: boolean };
+
+export async function loadAuthProviders(): Promise<AuthProviders> {
+  const base = apiUrl();
+  if (!base) return { google: false };
+  try {
+    const response = await fetch(`${base}/v1/auth/providers`);
+    if (!response.ok) return { google: false };
+    return (await response.json()) as AuthProviders;
+  } catch {
+    return { google: false };
+  }
+}
+
+export function googleWebClientId(): string {
+  return (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "").trim();
+}
+
+export async function beginGoogleSignInWeb(callbackPath = "/oauth-callback"): Promise<void> {
+  if (Platform.OS !== "web" || typeof window === "undefined") {
+    throw new Error("El flujo web de Google solo está disponible en el navegador.");
+  }
+  const base = apiUrl();
+  if (!base) throw new Error("API no configurada");
+  const callbackURL = `${window.location.origin}${callbackPath}`;
+  const response = await fetch(`${base}/api/auth/sign-in/social`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({ provider: "google", callbackURL }),
+  });
+  if (!response.ok) throw new Error("Google no está disponible en este servidor.");
+  const data = (await response.json()) as { url?: string };
+  if (!data.url) throw new Error("No se pudo iniciar Google");
+  window.location.assign(data.url);
+}
+
+export async function signInWithGoogleIdToken(idToken: string): Promise<string> {
+  const base = apiUrl();
+  if (!base) throw new Error("API no configurada");
+  const response = await fetch(`${base}/api/auth/sign-in/social`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify({
+      provider: "google",
+      idToken: { token: idToken },
+    }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new Error(body?.message || "No se pudo entrar con Google");
+  }
+  const token = response.headers.get("set-auth-token");
+  if (!token) throw new Error("El servidor no entregó la sesión");
+  return token;
+}
+
+/** Tras OAuth web (misma origin que la API o cookie de sesión), obtiene el Bearer. */
+export async function bearerFromOAuthSession(): Promise<string | null> {
+  const base = apiUrl();
+  if (!base) return null;
+  const response = await fetch(`${base}/api/auth/get-session`, {
+    method: "GET",
+    credentials: Platform.OS === "web" ? "include" : "omit",
+    headers: { origin: base },
+  });
+  const token = response.headers.get("set-auth-token");
+  if (token) return token;
+  return null;
+}
