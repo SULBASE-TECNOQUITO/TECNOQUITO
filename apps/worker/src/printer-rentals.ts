@@ -453,6 +453,8 @@ export async function handlePrinterRentals(request: Request, env: Env, actor: Ac
       .bind(rentalId)
       .first<{ id: string; serial: string; starts_on: string; ends_on: string | null }>();
     if (!rental) return Response.json({ error: "No encontramos ese alquiler." }, { status: 404 });
+    const renewRentalId = rentalId;
+    const rentalSerial = rental.serial;
     const currentEnd = rental.ends_on;
     if (currentEnd !== previousEndsOn) {
       return Response.json({ error: "El alquiler cambió; cierra y vuelve a abrir el detalle." }, { status: 409 });
@@ -460,7 +462,7 @@ export async function handlePrinterRentals(request: Request, env: Env, actor: Ac
     const today = bogotaDateKey();
     async function renewReceiptForInsert(): Promise<ParsedRentalReceipt | Response> {
       const withReport = body?.receiptMode === "with_report";
-      const parsedReceipt = parseRentalReceiptBody(body, rentalId, { requirePhotos: withReport });
+      const parsedReceipt = parseRentalReceiptBody(body, renewRentalId, { requirePhotos: withReport });
       if (parsedReceipt instanceof Response) return parsedReceipt;
       const counterCorrection = body?.counterCorrection === true;
       if (withReport) {
@@ -471,7 +473,7 @@ export async function handlePrinterRentals(request: Request, env: Env, actor: Ac
           return Response.json({ error: "Ingresa el contador color." }, { status: 400 });
         }
         const counterError = await validateCounterRegression(
-          db, rental.serial, parsedReceipt.bn, parsedReceipt.color, counterCorrection, parsedReceipt.photoList,
+          db, rentalSerial, parsedReceipt.bn, parsedReceipt.color, counterCorrection, parsedReceipt.photoList,
         );
         if (counterError) return counterError;
       }
