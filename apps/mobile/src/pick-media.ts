@@ -1,16 +1,27 @@
+import { toByteArray } from "base64-js";
+import { File as NativeFile } from "expo-file-system";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import * as ImagePicker from "expo-image-picker";
+import { Alert, Platform } from "react-native";
+
 export type ImageSource = "camera" | "gallery";
+
+export type PickedPhoto =
+  | { file: File; contentType: string; uri?: undefined }
+  | { file: ArrayBuffer; contentType: "image/jpeg"; uri: string };
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
 
 function openFileInput(options: {
   max: number;
   source: ImageSource;
+  accept?: string;
 }): Promise<File[]> {
   if (typeof document === "undefined") return Promise.resolve([]);
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ACCEPT;
+    input.accept = options.accept ?? ACCEPT;
     const multiple = options.source === "gallery" && options.max > 1;
     input.multiple = multiple;
     if (options.source === "camera") {
@@ -112,7 +123,7 @@ export function chooseImageSource(): Promise<ImageSource | null> {
 }
 
 /** Una o varias imágenes; pregunta cámara o galería. */
-export async function pickImages(max = 1): Promise<File[]> {
+async function pickImages(max = 1): Promise<File[]> {
   const source = await chooseImageSource();
   if (!source) return [];
   // La cámara del navegador suele entregar una sola captura por vez.
@@ -120,8 +131,79 @@ export async function pickImages(max = 1): Promise<File[]> {
   return openFileInput({ max: limit, source });
 }
 
-/** Una sola imagen; pregunta cámara o galería. */
-export async function pickImageFile(): Promise<File | null> {
-  const files = await pickImages(1);
-  return files[0] ?? null;
+function chooseNativeImageSource(): Promise<ImageSource | null> {
+  return new Promise((resolve) => {
+    Alert.alert("Agregar foto", undefined, [
+      { text: "Tomar foto", onPress: () => resolve("camera") },
+      { text: "Elegir de la galería", onPress: () => resolve("gallery") },
+      { text: "Cancelar", style: "cancel", onPress: () => resolve(null) },
+    ], { cancelable: true, onDismiss: () => resolve(null) });
+  });
+}
+
+async function prepareNativePhoto(asset: ImagePicker.ImagePickerAsset): Promise<PickedPhoto> {
+  const context = ImageManipulator.manipulate(asset.uri);
+  if (Math.max(asset.width, asset.height) > 1280) {
+    context.resize(asset.width >= asset.height ? { width: 1280 } : { height: 1280 });
+  }
+  const image = await context.renderAsync();
+  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
+  if (!saved.base64) throw new Error("No se pudo preparar la foto");
+  const bytes = new Uint8Array(toByteArray(saved.base64));
+  return { file: bytes.buffer, contentType: "image/jpeg", uri: saved.uri };
+}
+
+export async function pickPhotos(max = 1): Promise<PickedPhoto[]> {
+  if (max < 1) return [];
+  if (Platform.OS === "web") {
+    return (await pickImages(max)).map((file) => ({ file, contentType: file.type || "image/jpeg" }));
+  }
+  const source = await chooseNativeImageSource();
+  if (!source) return [];
+  const options = { mediaTypes: ["images"] } satisfies ImagePicker.ImagePickerOptions;
+  let selection: ImagePicker.ImagePickerResult;
+  if (source === "camera") {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) throw new Error("Permite el acceso a la cámara o elige una foto de la galería");
+    selection = await ImagePicker.launchCameraAsync(options);
+  } else {
+    selection = await ImagePicker.launchImageLibraryAsync({
+      ...options,
+      allowsMultipleSelection: max > 1,
+      selectionLimit: max,
+    });
+  }
+  if (selection.canceled) return [];
+
+  const photos: PickedPhoto[] = [];
+  for (const asset of selection.assets.slice(0, max)) photos.push(await prepareNativePhoto(asset));
+  return photos;
+}
+
+export async function pickPhoto(): Promise<PickedPhoto | null> {
+  return (await pickPhotos())[0] ?? null;
+}
+
+export function photoPreviewUri(photo: PickedPhoto): string {
+  if (photo.uri !== undefined) return photo.uri;
+  return URL.createObjectURL(photo.file);
+}
+
+export function releasePhotoPreview(uri: string | null | undefined) {
+  if (uri?.startsWith("blob:")) URL.revokeObjectURL(uri);
+}
+
+export type PickedPdf = { name: string; file: Blob | ArrayBuffer };
+
+export async function pickPdfFile(): Promise<PickedPdf | null> {
+  const picked = Platform.OS === "web"
+    ? (await openFileInput({ max: 1, source: "gallery", accept: ".pdf,application/pdf" }))[0]
+    : await NativeFile.pickFileAsync({ mimeTypes: ["application/pdf"] }).then((selection) =>
+        selection.canceled ? undefined : selection.result,
+      );
+  if (!picked) return null;
+  if (!picked.name.toLowerCase().endsWith(".pdf") || !picked.size || picked.size > 8_000_000) {
+    throw new Error("Selecciona un PDF de hasta 8 MB.");
+  }
+  return { name: picked.name, file: Platform.OS === "web" ? picked : await picked.arrayBuffer() };
 }

@@ -1,13 +1,13 @@
 import { useEffect } from "react";
 import { Tabs, usePathname } from "expo-router";
 import { ClientBootProvider, useClientBoot } from "../../src/client-boot";
-import { Icon, stitchTabOptions, tabIcons } from "../../src/chrome";
+import { Icon, useStitchTabOptions, tabIcons } from "../../src/chrome";
 import { RoleGate } from "../../src/gate";
 
 function ClientTabs() {
   const { booting, markHomeReady } = useClientBoot();
   const pathname = usePathname();
-  const base = stitchTabOptions();
+  const base = useStitchTabOptions();
 
   // Deep link / ruta que no es Inicio: no esperar al home para quitar el boot.
   useEffect(() => {

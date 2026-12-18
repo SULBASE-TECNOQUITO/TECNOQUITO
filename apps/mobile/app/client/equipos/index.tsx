@@ -4,13 +4,13 @@ import { router, useFocusEffect } from "expo-router";
 import { loadList, mediaObjectUrl, type Row } from "../../../src/api";
 import {
   Badge,
-  EmptyBanner,
   Icon,
   Screen,
   equipmentLabel,
   equipmentTone,
 } from "../../../src/chrome";
 import { readToken } from "../../../src/session";
+import { EmptyPanda } from "../../../src/empty-panda";
 import { cardShadow, radius, stitch, type } from "../../../src/theme";
 
 function firstImageKey(row: Row): string | null {
@@ -95,7 +95,7 @@ export default function Equipos() {
         </View>
       ) : null}
       {!loading && rows.length === 0 && !error ? (
-        <EmptyBanner message="No hay impresoras registradas" icon="print" />
+        <EmptyPanda sad title="No hay impresoras registradas" />
       ) : null}
 
       <View style={styles.equipBlock}>
@@ -104,7 +104,7 @@ export default function Equipos() {
           const brand = String(row.model_brand ?? "").trim();
           const name = String(row.model_name ?? row.model_id ?? "Impresora").trim();
           const title = String(row.model_title ?? "").trim();
-          const sedeName = String(row.location_label ?? "").trim();
+          const sedeName = String(row.location_label ?? "").trim() || "Sin sede asignada";
           const family = String(row.model_family ?? "").trim();
           const sku = String(row.catalog_sku ?? "").trim();
           const ppm = row.model_ppm == null ? null : Number(row.model_ppm);

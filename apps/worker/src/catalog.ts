@@ -1,12 +1,12 @@
 import { equipmentModels } from "./catalog-data";
 
 export async function seedCatalog(db: D1Database): Promise<number> {
-  const row = await db.prepare(`select count(*) as n from equipment_models`).first<{ n: number }>();
-  if ((row?.n ?? 0) > 0) return 0;
   await db.prepare(`insert or ignore into geo_provinces (id, name) values ('pichincha', 'Pichincha')`).run();
   await db
     .prepare(`insert or ignore into geo_cantons (id, province_id, name) values ('quito', 'pichincha', 'Quito')`)
     .run();
+  const row = await db.prepare(`select count(*) as n from equipment_models`).first<{ n: number }>();
+  if ((row?.n ?? 0) > 0) return 0;
   for (const model of equipmentModels) {
     await db
       .prepare(

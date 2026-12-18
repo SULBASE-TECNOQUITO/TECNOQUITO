@@ -1,6 +1,8 @@
 import { createAuth } from "./auth";
 import { actorFrom, canSeeTicket, forbid, unauthorized, visibleTickets, type Actor } from "./authz";
 import { seedCatalog } from "./catalog";
+import { handleInventory } from "./inventory";
+import { handlePrinterRentals } from "./printer-rentals";
 import { LOOKUP, money, slugify, type LookupKind } from "./catalog-shop";
 import { suggestTechnician } from "./domain/assign";
 import { clusterTickets } from "./domain/cluster";
@@ -12,8 +14,9 @@ import {
   roleAllowsTransition,
 } from "./domain/ticket";
 import { sendActivationLink } from "./activation";
-import { getObject, maxUploadBytes, presign, putObject, readUploadToken } from "./media";
+import { getObject, maxUploadBytes, presign, putObject, readReportPdfToken, readUploadToken, signReportPdfUrl } from "./media";
 import { notifyUsers } from "./push";
+import { loadServicePrices, servicePriceForLocation } from "./service-prices";
 
 const PAYMENT_METHODS = new Set(["Efectivo", "Cheque", "Transferencia", "No Pago", "Otro"]);
 const OFFICIAL_TEMPLATE_ID = "word-corrective-1";
@@ -112,6 +115,34 @@ async function createUserNotifications(
 }
 
 /** Guarda teléfono en E.164 (+593…) o dígitos locales; no pierde el código de país. */
+const ACCESS_CONTACT_MAX = 80;
+const ACCESS_CONTACT_TITLE_MAX = 60;
+const ACCESS_NOTES_MAX = 500;
+
+// Límites de texto de la sede; deben coincidir con apps/mobile/src/location-limits.ts.
+function accessFieldsError(
+  body: { accessContact?: string | null; accessContactTitle?: string | null; notes?: string | null } | null,
+): string | null {
+  const checks: [string | null | undefined, number, string][] = [
+    [body?.accessContact, ACCESS_CONTACT_MAX, "El contacto de acceso"],
+    [body?.accessContactTitle, ACCESS_CONTACT_TITLE_MAX, "El cargo del contacto"],
+    [body?.notes, ACCESS_NOTES_MAX, "Las instrucciones de acceso"],
+  ];
+  for (const [value, max, label] of checks) {
+    if (typeof value === "string" && value.trim().length > max) return `${label} admite máximo ${max} caracteres`;
+  }
+  return null;
+}
+
+const INVENTORY_SERIAL_ERROR =
+  "Esa serie pertenece al inventario de Tecnoquito. Asígnala desde Origen: inventario (renta o compra).";
+
+async function isInventorySerial(env: Env, serial: string): Promise<boolean> {
+  const unit = await env.DB.prepare("select 1 as ok from catalog_inventory_units where serial = ?")
+    .bind(serial.trim().toUpperCase()).first();
+  return Boolean(unit);
+}
+
 function storePhone(raw: string | null | undefined): string | null {
   if (raw == null) return null;
   const value = String(raw).trim();
@@ -247,6 +278,19 @@ export async function handleBusiness(
   const url = new URL(request.url);
   const path = url.pathname;
 
+  if (path === "/v1/printer-rentals") {
+    const actor = await requireActor(env, request);
+    if (actor instanceof Response) return actor;
+    return handlePrinterRentals(request, env, actor);
+  }
+
+  if (path === "/v1/catalog/inventory") {
+    const actor = await requireActor(env, request);
+    if (actor instanceof Response) return actor;
+    if (actor.role !== "supervisor") return forbid();
+    return handleInventory(request, env.DB, actor.id);
+  }
+
   if (request.method === "GET" && path === "/v1/models") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
@@ -333,7 +377,18 @@ export async function handleBusiness(
               c.name as category_name,
               b.name as brand_name,
               s.name as series_name,
-              f.name as max_format_name
+              f.name as max_format_name,
+              case when p.category_id = 'impresoras' then
+                (select count(*) from catalog_inventory_units u where u.product_id = p.id and u.in_stock = 1)
+              else coalesce(p.stock_qty, 0) end as stock_qty,
+              (select count(*)
+                 from catalog_inventory_units u
+                 join printer_rentals r on r.serial = u.serial and r.returned_at is null and r.kind = 'rent'
+                where u.product_id = p.id) as rented_qty,
+              (select count(*)
+                 from catalog_inventory_units u
+                 join printer_rentals r on r.serial = u.serial and r.returned_at is null and r.kind = 'sale'
+                where u.product_id = p.id) as sold_qty
        from catalog_products p
        join catalog_categories c on c.id = p.category_id
        join catalog_brands b on b.id = p.brand_id
@@ -394,8 +449,6 @@ export async function handleBusiness(
       unitCost?: number | null;
       salePrice?: number;
       listPrice?: number | null;
-      stockQty?: number | null;
-      inStock?: boolean;
       description?: string;
       imageKey?: string | null;
       rating?: number | null;
@@ -413,8 +466,6 @@ export async function handleBusiness(
     const listPrice =
       body.listPrice === null || body.listPrice === undefined ? null : money(body.listPrice);
     const unitCost = money(body.unitCost);
-    const inStock = body.inStock === true;
-    const stockQty = inStock ? Number(body.stockQty) : null;
     const ppm = body.ppm == null ? null : Number(body.ppm);
     const ratingRaw = body.rating == null ? null : Number(body.rating);
     const soldRaw = body.soldLastMonth == null ? null : Number(body.soldLastMonth);
@@ -433,10 +484,6 @@ export async function handleBusiness(
     if (!brandId) return json(400, { error: "Marca obligatoria" });
     if (salePrice == null) return json(400, { error: "Precio de venta obligatorio" });
     if (body.listPrice != null && listPrice == null) return json(400, { error: "Precio listado inválido" });
-    if (inStock && (!Number.isInteger(stockQty) || (stockQty as number) < 0)) {
-      return json(400, { error: "Stock actual obligatorio" });
-    }
-    if (!inStock && stockQty != null) return json(400, { error: "Sin stock no lleva cantidad" });
     if (ppm != null && (!Number.isInteger(ppm) || ppm < 1 || ppm > 200)) return json(400, { error: "ppm inválido" });
     const rating = ratingRaw == null || !Number.isFinite(ratingRaw) ? 4.5 : Math.round(ratingRaw * 10) / 10;
     if (rating < 0 || rating > 5) return json(400, { error: "Calificación inválida (0 a 5)" });
@@ -491,7 +538,7 @@ export async function handleBusiness(
       await env.DB.prepare(
         `update catalog_products set
           sku = ?, name = ?, category_id = ?, brand_id = ?, series_id = ?, ppm = ?, max_format_id = ?,
-          unit_cost = ?, sale_price = ?, list_price = ?, stock_qty = ?, in_stock = ?, description = ?, image_key = ?,
+          unit_cost = ?, sale_price = ?, list_price = ?, description = ?, image_key = ?,
           rating = ?, sold_last_month = ?, updated_at = ?
          where id = ?`,
       )
@@ -506,8 +553,6 @@ export async function handleBusiness(
           unitCost,
           salePrice,
           listPrice,
-          stockQty,
-          inStock ? 1 : 0,
           description,
           imageKey,
           rating,
@@ -536,7 +581,7 @@ export async function handleBusiness(
     await env.DB.prepare(
       `insert into catalog_products
         (id, sku, name, category_id, brand_id, series_id, ppm, max_format_id, unit_cost, sale_price, list_price, stock_qty, in_stock, description, image_key, rating, sold_last_month, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, 0, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -550,8 +595,6 @@ export async function handleBusiness(
         unitCost,
         salePrice,
         listPrice,
-        stockQty,
-        inStock ? 1 : 0,
         description,
         imageKey,
         rating,
@@ -779,11 +822,12 @@ export async function handleBusiness(
       .all();
     const equipment = await env.DB.prepare(
       `select e.*, m.name as model_name, m.brand as model_brand, m.image_keys_json as model_image_keys_json,
-              l.label as location_label
+              l.label as location_label,
+              exists (select 1 from printer_rentals pr where pr.equipment_id = e.id) as inventory_managed
        from equipment e
        join equipment_models m on m.id = e.model_id
        left join locations l on l.id = e.location_id
-       where e.company_id = ?
+       where e.company_id = ? and e.archived_serial is null
        order by coalesce(l.label, '') collate nocase, m.name collate nocase, e.serial collate nocase`,
     )
       .bind(companyId)
@@ -800,61 +844,9 @@ export async function handleBusiness(
     if (actor instanceof Response) return actor;
     if (actor.role !== "supervisor") return forbid();
     const companyId = decodeURIComponent(companyOne[1]!);
-    const body = (await request.json().catch(() => null)) as {
-      name?: string;
-      companyType?: "natural" | "juridica" | null;
-      ruc?: string | null;
-      contactName?: string;
-      email?: string;
-      phone?: string | null;
-    } | null;
     const existing = await env.DB.prepare(`select id from companies where id = ?`).bind(companyId).first();
     if (!existing) return json(404, { error: "not_found" });
-    const name = body?.name?.trim() ?? "";
-    if (!name) return json(400, { error: "Nombre requerido" });
-    const companyType = body?.companyType ?? null;
-    if (companyType !== null && companyType !== "natural" && companyType !== "juridica") {
-      return json(400, { error: "Tipo de persona inválido" });
-    }
-    const ruc = body?.ruc == null ? null : String(body.ruc).replace(/\D/g, "") || null;
-    if (companyType === "juridica" && ruc && ruc.length !== 13) return json(400, { error: "El RUC debe tener 13 dígitos" });
-    if (companyType === "natural" && ruc && ruc.length !== 10) return json(400, { error: "La cédula debe tener 10 dígitos" });
-    await env.DB.prepare(`update companies set name = ?, ruc = ?, company_type = ? where id = ?`)
-      .bind(name, ruc, companyType, companyId)
-      .run();
-
-    const contact = await env.DB.prepare(
-      `select u.id from company_users cu
-       join "user" u on u.id = cu.user_id
-       where cu.company_id = ?
-       order by case when u.role = 'client' then 0 else 1 end, u.createdAt
-       limit 1`,
-    )
-      .bind(companyId)
-      .first<{ id: string }>();
-    if (contact) {
-      const contactName = body?.contactName?.trim() || name;
-      const email = body?.email?.trim().toLowerCase();
-      const phoneResult = normalizeContactPhone(body?.phone, false);
-      if (!phoneResult.ok) return json(400, { error: phoneResult.error });
-      const phone = phoneResult.phone;
-      if (email && !email.includes("@")) return json(400, { error: "Correo inválido" });
-      const now = new Date().toISOString();
-      if (email) {
-        const clash = await env.DB.prepare(`select id from "user" where lower(email) = lower(?) and id != ?`)
-          .bind(email, contact.id)
-          .first();
-        if (clash) return json(409, { error: "Ese correo ya está en uso" });
-        await env.DB.prepare(`update "user" set name = ?, email = ?, phone = ?, updatedAt = ? where id = ?`)
-          .bind(contactName, email, phone, now, contact.id)
-          .run();
-      } else {
-        await env.DB.prepare(`update "user" set name = ?, phone = ?, updatedAt = ? where id = ?`)
-          .bind(contactName, phone, now, contact.id)
-          .run();
-      }
-    }
-    return json(200, { id: companyId });
+    return json(400, { error: "Usa Administración para actualizar la ficha del cliente" });
   }
 
   const companyLocations = path.match(/^\/v1\/companies\/([^/]+)\/locations$/);
@@ -898,6 +890,8 @@ export async function handleBusiness(
     const provinceId = body?.provinceId?.trim() ?? "";
     const cantonId = body?.cantonId?.trim() ?? "";
     if (!label || !address || !provinceId || !cantonId) return json(400, { error: "Datos de sede incompletos" });
+    const accessError = accessFieldsError(body);
+    if (accessError) return json(400, { error: accessError });
     const canton = await env.DB.prepare(`select id from geo_cantons where id = ? and province_id = ?`)
       .bind(cantonId, provinceId)
       .first();
@@ -957,6 +951,7 @@ export async function handleBusiness(
     if (notPrinter) return notPrinter;
     const status = body?.status ?? "operational";
     if (!["operational", "attention", "down"].includes(status)) return json(400, { error: "Estado inválido" });
+    if (await isInventorySerial(env, serial)) return json(409, { error: INVENTORY_SERIAL_ERROR });
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     try {
@@ -1026,6 +1021,8 @@ export async function handleBusiness(
     const provinceId = body?.provinceId?.trim() ?? "";
     const cantonId = body?.cantonId?.trim() ?? "";
     if (!label || !address || !provinceId || !cantonId) return json(400, { error: "Datos de sede incompletos" });
+    const accessError = accessFieldsError(body);
+    if (accessError) return json(400, { error: accessError });
     const canton = await env.DB.prepare(`select id from geo_cantons where id = ? and province_id = ?`)
       .bind(cantonId, provinceId)
       .first();
@@ -1061,12 +1058,13 @@ export async function handleBusiness(
     if (actor instanceof Response) return actor;
     const equipmentId = decodeURIComponent(equipmentHistory[1]!);
     const equipment = await env.DB.prepare(
-      `select e.id, e.serial, e.company_id, e.location_id, m.name as model_name, m.brand as model_brand,
-              c.name as company_name, l.label as location_label
+      `select e.id, coalesce(e.archived_serial, e.serial) as serial, e.company_id, e.location_id, m.name as model_name, m.brand as model_brand,
+              c.name as company_name, l.label as location_label,
+              exists (select 1 from printer_rentals r where r.equipment_id = e.id and r.returned_at is null) as inventory_managed
        from equipment e
        join equipment_models m on m.id = e.model_id
        join companies c on c.id = e.company_id
-       join locations l on l.id = e.location_id
+       left join locations l on l.id = e.location_id
        where e.id = ?`,
     )
       .bind(equipmentId)
@@ -1138,13 +1136,14 @@ export async function handleBusiness(
     if (actor instanceof Response) return actor;
     const equipmentId = decodeURIComponent(equipmentOne[1]!);
     const existing = await env.DB.prepare(
-      `select id, company_id, location_id, model_id, serial, status, contract_preventive from equipment where id = ?`,
+      `select id, company_id, location_id, model_id, serial, status, contract_preventive from equipment
+       where id = ? and archived_serial is null`,
     )
       .bind(equipmentId)
       .first<{
         id: string;
         company_id: string;
-        location_id: string;
+        location_id: string | null;
         model_id: string;
         serial: string;
         status: string;
@@ -1184,12 +1183,33 @@ export async function handleBusiness(
       if (!location || location.company_id !== existing.company_id) {
         return json(400, { error: "La sede no pertenece a la empresa" });
       }
-      await env.DB.prepare(`update equipment set location_id = ? where id = ?`).bind(locationId, equipmentId).run();
+      const managed = await env.DB.prepare("select id from printer_rentals where equipment_id = ? and returned_at is null")
+        .bind(equipmentId).first<{ id: string }>();
+      if (managed && existing.location_id && existing.location_id !== locationId) {
+        return json(409, { error: "Solicita el traslado de esta impresora a TecnoQuito" });
+      }
+      if (managed) {
+        await env.DB.batch([
+          env.DB.prepare("update equipment set location_id = ? where id = ? and location_id is null and archived_serial is null")
+            .bind(locationId, equipmentId),
+          env.DB.prepare(`update printer_rentals set location_id = ? where id = ? and location_id is null and returned_at is null
+            and exists (select 1 from equipment where id = ? and location_id = ? and archived_serial is null)`)
+            .bind(locationId, managed.id, equipmentId, locationId),
+        ]);
+        const updated = await env.DB.prepare("select id from equipment where id = ? and location_id = ? and archived_serial is null")
+          .bind(equipmentId, locationId).first();
+        if (!updated) return json(409, { error: "El equipo ya no está disponible para asignar a esa sede" });
+      } else {
+        await env.DB.prepare(`update equipment set location_id = ? where id = ?`).bind(locationId, equipmentId).run();
+      }
       return json(200, { id: equipmentId });
     }
 
     if (actor.role !== "supervisor") return forbid();
     if (request.method === "DELETE") {
+      const rental = await env.DB.prepare("select id from printer_rentals where equipment_id = ?")
+        .bind(equipmentId).first();
+      if (rental) return json(409, { error: "El equipo está vinculado a un alquiler." });
       const tickets = await env.DB.prepare(`select count(*) as n from tickets where equipment_id = ?`)
         .bind(equipmentId)
         .first<{ n: number }>();
@@ -1209,6 +1229,26 @@ export async function handleBusiness(
     const locationId = body?.locationId?.trim() ?? "";
     const modelId = body?.modelId?.trim() ?? "";
     const serial = body?.serial?.trim() ?? "";
+    const rental = await env.DB.prepare("select id from printer_rentals where equipment_id = ?")
+      .bind(equipmentId).first();
+    if (rental) {
+      if (serial !== existing.serial || modelId !== existing.model_id || locationId !== existing.location_id) {
+        return json(409, { error: "La serie, el modelo y la sede están vinculados al inventario." });
+      }
+      const status = body?.status ?? "operational";
+      if (!["operational", "attention", "down"].includes(status)) return json(400, { error: "Estado inválido" });
+      await env.DB.prepare(
+        `update equipment set status = ?, contract_preventive = ? where id = ?`,
+      )
+        .bind(status, body?.contractPreventive ? 1 : 0, equipmentId)
+        .run();
+      return json(200, { id: equipmentId });
+    }
+    if (serial !== existing.serial || modelId !== existing.model_id) {
+      if (serial !== existing.serial && await isInventorySerial(env, serial)) {
+        return json(409, { error: INVENTORY_SERIAL_ERROR });
+      }
+    }
     const status = body?.status ?? "operational";
     if (!locationId || !modelId || !serial) return json(400, { error: "Sede, modelo y serie son requeridos" });
     if (!["operational", "attention", "down"].includes(status)) return json(400, { error: "Estado inválido" });
@@ -1281,7 +1321,7 @@ export async function handleBusiness(
     const locationSelect = `select t.*,
               p.name as province_name,
               c.name as canton_name,
-              (select count(*) from equipment e where e.location_id = t.id) as equipment_count
+              (select count(*) from equipment e where e.location_id = t.id and e.archived_serial is null) as equipment_count
        from locations t
        left join geo_provinces p on p.id = t.province_id
        left join geo_cantons c on c.id = t.canton_id`;
@@ -1301,7 +1341,8 @@ export async function handleBusiness(
               p.image_key as catalog_image_key,
               p.sku as catalog_sku,
               p.sale_price as catalog_sale_price,
-              l.label as location_label
+              l.label as location_label,
+              exists (select 1 from printer_rentals pr where pr.equipment_id = t.id) as inventory_managed
        from equipment t
        join equipment_models m on m.id = t.model_id
        left join catalog_products p on p.id = t.model_id
@@ -1314,12 +1355,19 @@ export async function handleBusiness(
             ? `${locationSelect} join company_users cu on cu.company_id = t.company_id where cu.user_id = ?`
             : `${locationSelect} where 1 = 0`
         : actor.role === "supervisor"
-          ? equipmentSelect
+          ? `${equipmentSelect} where t.archived_serial is null`
           : actor.role === "client"
-            ? `${equipmentSelect} join company_users cu on cu.company_id = t.company_id where cu.user_id = ?`
+            ? `${equipmentSelect} join company_users cu on cu.company_id = t.company_id where cu.user_id = ? and t.archived_serial is null`
             : `${equipmentSelect} where 1 = 0`;
     const query = env.DB.prepare(scoped);
     const { results } = actor.role === "client" ? await query.bind(actor.id).all() : await query.all();
+    if (table === "locations" && actor.role === "client") {
+      const settings = await loadServicePrices(env.DB);
+      return json(200, { items: results.map((location) => ({
+        ...location,
+        service_price_cents: servicePriceForLocation(settings, String(location.province_id), String(location.canton_id)),
+      })) });
+    }
     return json(200, { items: results });
   }
 
@@ -1352,14 +1400,15 @@ export async function handleBusiness(
       if (!link) return forbid();
     }
     const equipment = await env.DB.prepare(
-      `select id, company_id, location_id from equipment where id = ?`,
+      `select id, company_id, location_id from equipment where id = ? and archived_serial is null`,
     )
       .bind(body.equipmentId)
       .first<{ id: string; company_id: string; location_id: string | null }>();
     if (!equipment || equipment.company_id !== body.companyId) {
       return json(400, { error: "Equipo inválido para la empresa" });
     }
-    const locationId = equipment.location_id || body.locationId;
+    if (!equipment.location_id) return json(409, { error: "Asigna una sede a la impresora antes de solicitar el servicio" });
+    const locationId = equipment.location_id;
     if (equipment.location_id && equipment.location_id !== body.locationId) {
       return json(400, { error: "El equipo no pertenece a esa sede" });
     }
@@ -1741,6 +1790,79 @@ export async function handleBusiness(
     return json(200, { id });
   }
 
+  const equipmentVerification = path.match(/^\/v1\/tickets\/([^/]+)\/verify-equipment$/);
+  if (request.method === "POST" && equipmentVerification) {
+    const actor = await requireActor(env, request);
+    if (actor instanceof Response) return actor;
+    const id = decodeURIComponent(equipmentVerification[1]!);
+    if (actor.role !== "technician") return forbid();
+    const ticket = await env.DB.prepare(
+      `select * from tickets where id = ? and technician_id = ? and type != 'supplies'`,
+    ).bind(id, actor.id).first<Record<string, unknown>>();
+    if (!ticket) return forbid();
+    if (ticket.visit_status !== "on_site" || !ticket.equipment_verification_required) {
+      return json(409, { error: "La visita no está esperando una verificación en sitio" });
+    }
+    if (ticket.equipment_verified_at) return json(200, { status: "verified" });
+    const body = await request.json().catch(() => null) as { serial?: unknown; action?: unknown; reason?: unknown } | null;
+    const serial = typeof body?.serial === "string" ? body.serial.trim().toUpperCase() : "";
+    if (!serial || serial.length > 150 || !["check", "confirm", "report"].includes(String(body?.action))) {
+      return json(400, { error: "Ingresa un número de serie válido" });
+    }
+    const candidate = await env.DB.prepare(
+      `select e.id, m.name from equipment e join equipment_models m on m.id = e.model_id
+       where e.company_id = ? and e.location_id = ? and e.archived_serial is null and upper(e.serial) = ?
+       limit 2`,
+    ).bind(ticket.company_id, ticket.location_id, serial).all<{ id: string; name: string }>();
+    const equipment = candidate.results.length === 1 ? candidate.results[0] : null;
+    const now = new Date().toISOString();
+    if (body?.action === "report") {
+      if (equipment) return json(409, { error: "La serie ahora figura en la sede. Verifícala de nuevo." });
+      const note = `Serie por revisar en Oficina: ${serial}`;
+      await env.DB.batch([
+        env.DB.prepare(`insert into ticket_events (id, ticket_id, status, at, actor_id, note)
+          select ?, id, 'equipment_verification_reported', ?, ?, ? from tickets
+          where id = ? and technician_id = ? and visit_status = 'on_site' and equipment_verified_at is null
+            and not exists (select 1 from ticket_events where ticket_id = ? and note = ?)`)
+          .bind(crypto.randomUUID(), now, actor.id, note, id, actor.id, id, note),
+        env.DB.prepare(`insert into notifications (id, user_id, kind, title, body, ticket_id, created_at)
+          select lower(hex(randomblob(16))), u.id, 'equipment_verification_reported',
+            'Serie de impresora por revisar', ?, ?, ? from "user" u
+          where u.role = 'supervisor' and u.active = 1 and changes() = 1`)
+          .bind(`${ticket.number} · ${note}`, id, now),
+      ]);
+      return json(200, { status: "reported" });
+    }
+    if (!equipment) return json(200, { status: "review" });
+    const correction = equipment.id !== ticket.equipment_id;
+    if (correction && body?.action === "check") {
+      return json(200, { status: "correction", equipmentName: equipment.name });
+    }
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0, 300) : "";
+    if (correction && !reason) return json(400, { error: "Escribe el motivo de la corrección" });
+    const update = env.DB.prepare(
+      `update tickets set equipment_id = ?, equipment_verified_at = ?, updated_at = ?,
+         original_equipment_id = case when equipment_id != ? then equipment_id else original_equipment_id end
+       where id = ? and technician_id = ? and visit_status = 'on_site' and equipment_verified_at is null
+         and exists (select 1 from equipment e where e.id = ? and e.company_id = tickets.company_id
+           and e.location_id = tickets.location_id and e.archived_serial is null and upper(e.serial) = ?)
+         and (equipment_id = ? or (
+           not exists (select 1 from visit_reports vr where vr.ticket_id = tickets.id
+             and (vr.status != 'draft' or vr.updated_at != vr.created_at))
+           and not exists (select 1 from tickets other where other.id != tickets.id and other.equipment_id = ?
+             and other.visit_status in ('requested', 'scheduled', 'en_route', 'on_site'))
+         ))`,
+    ).bind(equipment.id, now, now, equipment.id, id, actor.id, equipment.id, serial, equipment.id, equipment.id);
+    const [result] = correction ? await env.DB.batch([
+      update,
+      env.DB.prepare(`insert into ticket_events (id, ticket_id, status, at, actor_id, note)
+        select ?, ?, 'equipment_corrected', ?, ?, ? where changes() = 1`)
+        .bind(crypto.randomUUID(), id, now, actor.id, `Equipo corregido a la serie ${serial}. Motivo: ${reason}`),
+    ]) : [await update.run()];
+    if (!result?.meta.changes) return json(409, { error: "No se pudo verificar el equipo. Si el informe ya empezó o existe otra visita activa, contacta a Oficina." });
+    return json(200, { status: "verified" });
+  }
+
   const transition = path.match(/^\/v1\/tickets\/([^/]+)\/transition$/);
   if (request.method === "POST" && transition) {
     const actor = await requireActor(env, request);
@@ -1758,6 +1880,9 @@ export async function handleBusiness(
     const note = body?.note?.trim().slice(0, 300) || null;
     const kind = ticket.type === "supplies" ? "supply" : "visit";
     const from = kind === "supply" ? ticket.supply_status : ticket.visit_status;
+    if (actor.role === "technician" && to === "completed" && ticket.equipment_verification_required && !ticket.equipment_verified_at) {
+      return json(409, { error: "Verifica el número de serie de la impresora antes de continuar" });
+    }
     const deliveryPhotoKey = body?.deliveryPhotoKey?.trim() || null;
     if (kind === "supply" && to === "delivered") {
       if (!deliveryPhotoKey || !deliveryPhotoKey.startsWith(`tickets/${id}/delivery-`)) {
@@ -1781,6 +1906,9 @@ export async function handleBusiness(
       )
         .bind(to, deliveryPhotoKey, now, id)
         .run();
+    } else if (kind === "visit" && to === "on_site") {
+      await env.DB.prepare(`update tickets set visit_status = ?, equipment_verification_required = 1, updated_at = ? where id = ?`)
+        .bind(to, now, id).run();
     } else {
       await env.DB.prepare(`update tickets set ${column} = ?, updated_at = ? where id = ?`).bind(to, now, id).run();
     }
@@ -2370,6 +2498,12 @@ export async function handleBusiness(
     if (actor instanceof Response) return actor;
     const body = (await request.json().catch(() => null)) as { key?: string; contentType?: string } | null;
     if (!body?.key || !body.contentType) return json(400, { error: "invalid_body" });
+    if (body.key.startsWith("checkout-documents/")) {
+      if (actor.role !== "supervisor") return forbid();
+      if (!/^checkout-documents\/[a-f0-9-]{36}\.pdf$/.test(body.key) || body.contentType !== "application/pdf") {
+        return json(400, { error: "Adjunta la factura o el contrato en PDF" });
+      }
+    }
     if (body.key.startsWith("templates/") && actor.role !== "supervisor") return forbid();
     if (
       body.key.startsWith("templates/") &&
@@ -2407,6 +2541,13 @@ export async function handleBusiness(
       if (actor.role === "technician") return forbid();
       if (/^tickets\/[^/]+\/delivery-/.test(body.key) && actor.role !== "supervisor") return forbid();
     }
+    if (body.key.startsWith("returns/")) {
+      if (actor.role !== "supervisor") return forbid();
+      if (!/^returns\/[^/]+\/receipt-/.test(body.key)) return forbid();
+      if (!/^image\/(jpeg|png|webp)$/.test(body.contentType)) {
+        return json(400, { error: "Tipo de imagen no permitido" });
+      }
+    }
     if (body.key.startsWith("reports/") || body.key.startsWith("faces/")) {
       if (actor.role === "client" && body.key.startsWith("faces/")) return forbid();
     }
@@ -2422,8 +2563,30 @@ export async function handleBusiness(
     if (Number.isFinite(declared) && declared > maxBytes) return json(413, { error: "payload_too_large" });
     const bytes = await request.arrayBuffer();
     if (!bytes.byteLength || bytes.byteLength > maxBytes) return json(400, { error: "invalid_body" });
+    if (parsed.key.startsWith("checkout-documents/") && new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") {
+      return json(400, { error: "El archivo no es un PDF válido" });
+    }
     await putObject(env, parsed.key, bytes, parsed.contentType);
     return json(201, { key: parsed.key });
+  }
+
+  if (request.method === "GET" && path === "/v1/media/report.pdf") {
+    const key = await readReportPdfToken(env, url.searchParams.get("token") ?? "");
+    if (!key) return json(401, { error: "El enlace del PDF no es válido o venció" });
+    const object = await getObject(env, key);
+    if (object?.httpMetadata?.contentType !== "application/pdf") {
+      return json(404, { error: "No se encontró el PDF" });
+    }
+    return new Response(object.body, {
+      headers: {
+        "content-type": "application/pdf",
+        "content-length": String(object.size),
+        "content-disposition": 'inline; filename="informe-servicio.pdf"',
+        "cache-control": "private, no-store",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+      },
+    });
   }
 
   if (request.method === "GET" && path === "/v1/media/object") {
@@ -2437,6 +2600,7 @@ export async function handleBusiness(
       const actor = await requireActor(env, request);
       if (actor instanceof Response) return actor;
       if (key.startsWith("templates/") && actor.role !== "supervisor") return forbid();
+      if (key.startsWith("checkout-documents/") && actor.role !== "supervisor") return forbid();
       const report = key.match(/^reports\/([^/]+)\//);
       if (report && !(await canSeeTicket(env.DB, actor, report[1]!))) return forbid();
       if (key.startsWith("faces/") && actor.role !== "supervisor" && !key.startsWith(`faces/${actor.id}/`)) return forbid();
@@ -2446,6 +2610,7 @@ export async function handleBusiness(
     return new Response(object.body, {
       headers: {
         "content-type": object.httpMetadata?.contentType ?? "application/octet-stream",
+        ...(key.startsWith("checkout-documents/") ? { "content-disposition": "attachment", "x-content-type-options": "nosniff" } : {}),
         "cache-control": publicCatalog ? "public, max-age=86400" : "private, max-age=60",
       },
     });
@@ -2477,7 +2642,7 @@ export async function handleBusiness(
               vr.signer_name, vr.payment_method, vr.result, vr.output_docx_key,
               t.number as ticket_number, t.type as ticket_type, t.visit_status,
               c.name as company_name, l.label as location_label,
-              m.name as equipment_name, e.serial as equipment_serial,
+              m.name as equipment_name, coalesce(e.archived_serial, e.serial) as equipment_serial,
               u.name as technician_name
        from visit_reports vr
        join tickets t on t.id = vr.ticket_id
@@ -2516,7 +2681,7 @@ export async function handleBusiness(
       `select t.*, c.name as company_name, l.label as location_label, l.address as address,
               l.access_contact as location_access_contact,
               l.access_contact_title as location_access_contact_title,
-              e.serial as equipment_serial, m.name as equipment_name,
+              coalesce(e.archived_serial, e.serial) as equipment_serial, m.name as equipment_name,
               m.image_keys_json as equipment_image_keys_json, u.name as technician_name,
               (
                 select usr.name from company_users cu
@@ -2535,6 +2700,9 @@ export async function handleBusiness(
       .bind(ticketId)
       .first<Record<string, unknown>>();
     if (!ticket) return json(404, { error: "not_found" });
+    if (actor.role === "technician" && ticket.equipment_verification_required && !ticket.equipment_verified_at) {
+      return json(409, { error: "Verifica el número de serie de la impresora antes de abrir el informe" });
+    }
 
     let report = await env.DB.prepare(`select * from visit_reports where ticket_id = ?`)
       .bind(ticketId)
@@ -2567,6 +2735,27 @@ export async function handleBusiness(
   }
 
   const reportPdfAttach = path.match(/^\/v1\/tickets\/([^/]+)\/report\/pdf$/);
+  if (request.method === "POST" && reportPdfAttach) {
+    const actor = await requireActor(env, request);
+    if (actor instanceof Response) return actor;
+    const ticketId = decodeURIComponent(reportPdfAttach[1]!);
+    if (!(await canSeeTicket(env.DB, actor, ticketId))) return forbid();
+    const report = await env.DB.prepare(
+      `select output_docx_key from visit_reports where ticket_id = ? and status = 'submitted'`,
+    ).bind(ticketId).first<{ output_docx_key: string | null }>();
+    const key = report?.output_docx_key;
+    if (!key?.startsWith(`reports/${ticketId}/`) || !key.endsWith(".pdf") || key.includes("|")) {
+      return json(404, { error: "Este informe aún no tiene un PDF disponible" });
+    }
+    const object = await env.MEDIA.head(key);
+    if (object?.httpMetadata?.contentType !== "application/pdf") {
+      return json(404, { error: "No se encontró el PDF" });
+    }
+    return Response.json({ url: await signReportPdfUrl(env, url.origin, key) }, {
+      headers: { "cache-control": "private, no-store" },
+    });
+  }
+
   if (request.method === "PUT" && reportPdfAttach) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
@@ -2602,7 +2791,7 @@ export async function handleBusiness(
     if (!(await canSeeTicket(env.DB, actor, ticketId))) return forbid();
     const ticket = await env.DB.prepare(
       `select t.*, c.name as company_name, l.label as location_label, l.address as address,
-              e.serial as equipment_serial, m.name as equipment_name, u.name as technician_name
+              coalesce(e.archived_serial, e.serial) as equipment_serial, m.name as equipment_name, u.name as technician_name
        from tickets t
        join companies c on c.id = t.company_id
        join locations l on l.id = t.location_id
@@ -2614,6 +2803,9 @@ export async function handleBusiness(
       .bind(ticketId)
       .first<Record<string, unknown>>();
     if (!ticket) return json(404, { error: "not_found" });
+    if (actor.role === "technician" && ticket.equipment_verification_required && !ticket.equipment_verified_at) {
+      return json(409, { error: "Verifica el número de serie de la impresora antes de guardar el informe" });
+    }
     if (ticket.visit_status !== "on_site" && ticket.visit_status !== "completed") {
       return json(409, { error: "La visita debe estar en sitio para el informe" });
     }

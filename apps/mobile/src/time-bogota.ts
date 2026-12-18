@@ -37,6 +37,49 @@ export function addDaysKey(dateKey: string, delta: number): string {
   return bogotaDateKey(base);
 }
 
+/** Suma meses calendario a una fecha AAAA-MM-DD (mismo día cuando es posible). */
+export function addMonthsKey(dateKey: string, months: number): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const base = new Date(Date.UTC(y!, (m ?? 1) - 1, d ?? 1, 17, 0, 0));
+  base.setUTCMonth(base.getUTCMonth() + months);
+  return bogotaDateKey(base);
+}
+
+export function rentalMinEndKey(startsOn: string): string {
+  return addMonthsKey(startsOn, 1);
+}
+
+/** Mínimo nuevo vencimiento al renovar (vencido → desde hoy; vigente → después del fin actual). */
+export function renewMinEndKey(currentEndsOn: string | null | undefined): string {
+  const today = bogotaDateKey();
+  if (!currentEndsOn || currentEndsOn < today) return rentalMinEndKey(today);
+  return addDaysKey(currentEndsOn, 1);
+}
+
+/** Etiqueta de plazo de alquiler: futuro, vigente o vencido (solo después del inicio). */
+/** Día civil AAAA-MM-DD → mismo estilo de fecha que `formatBogotaDateTime`, sin hora. */
+export function formatBogotaDateKey(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!y || !m || !d) return dateKey;
+  const date = new Date(Date.UTC(y, m - 1, d, 17, 0, 0));
+  return new Intl.DateTimeFormat("es-CO", {
+    timeZone: APP_TIMEZONE,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+export function rentalPeriodLabel(startsOn: string | null | undefined, endsOn: string | null | undefined): string {
+  if (!startsOn) return "—";
+  const today = bogotaDateKey();
+  if (startsOn > today) return `Inicia el ${formatBogotaDateKey(startsOn)}`;
+  const end = endsOn
+    ? `Hasta ${formatBogotaDateKey(endsOn)}${endsOn < today ? " · Vencido" : ""}`
+    : "Sin fecha de finalización";
+  return `Inicio ${formatBogotaDateKey(startsOn)} · ${end}`;
+}
+
 export function formatBogotaDayLabel(dateKey: string): string {
   const today = bogotaDateKey();
   if (dateKey === today) return "Hoy";
@@ -82,10 +125,28 @@ export function formatBogotaDateTime(iso: string): string {
     timeZone: APP_TIMEZONE,
     day: "numeric",
     month: "short",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   }).format(date);
+}
+
+/** ISO → `dd/mm/aaaa, HH:mm` en horario Bogotá. */
+export function formatBogotaDateTimeSlash(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const { day, month, year, hour, minute } = partsInBogota(date);
+  return `${day}/${month}/${year}, ${hour}:${minute}`;
+}
+
+/** Clave AAAA-MM-DD → `dd/mm/aaaa`. */
+export function formatBogotaDateKeySlash(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!y || !m || !d) return dateKey;
+  const day = String(d).padStart(2, "0");
+  const month = String(m).padStart(2, "0");
+  return `${day}/${month}/${y}`;
 }
 
 export function formatBogotaTime(iso: string | null | undefined): string | null {

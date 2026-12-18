@@ -10,9 +10,8 @@ import {
   View,
   StyleSheet,
 } from "react-native";
-import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from "expo-router";
 import {
-  createEquipment,
   deleteEquipment,
   deleteLocation,
   loadCompany,
@@ -29,7 +28,6 @@ import {
 import {
   Badge,
   Card,
-  EmptyBanner,
   Icon,
   OutlineButton,
   PrimaryButton,
@@ -43,7 +41,11 @@ import {
   LocationPinControls,
   type LocationPinControlsHandle,
 } from "../../../../../src/location-pin-controls";
+import { EmptyPanda } from "../../../../../src/empty-panda";
+import { SentSuccessOverlay } from "../../../../../src/sent-success";
+import { PrinterRentalForm } from "../../../../../src/printer-rental-form";
 import { SelectMenu } from "../../../../../src/select-menu";
+import { ACCESS_CONTACT_MAX, ACCESS_CONTACT_TITLE_MAX, ACCESS_NOTES_MAX } from "../../../../../src/location-limits";
 import { readToken } from "../../../../../src/session";
 import { cardShadow, radius, space, stitch, type } from "../../../../../src/theme";
 
@@ -108,9 +110,8 @@ function confirm(message: string): Promise<boolean> {
 
 export default function SedeDetalle() {
   const { id, locationId } = useLocalSearchParams<{ id: string; locationId: string }>();
-  const navigation = useNavigation();
   const pinRef = useRef<LocationPinControlsHandle>(null);
-  const allowLeave = useRef(false);
+  const [leaveAllowed, setLeaveAllowed] = useState(false);
   const [detail, setDetail] = useState<CompanyDetail | null>(null);
   const [provinces, setProvinces] = useState<GeoProvince[]>([]);
   const [cantons, setCantons] = useState<GeoCanton[]>([]);
@@ -118,11 +119,14 @@ export default function SedeDetalle() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [savedTitle, setSavedTitle] = useState("");
+  const closeSaved = useCallback(() => setSavedTitle(""), []);
   const [accessOpen, setAccessOpen] = useState(false);
   const [editingLoc, setEditingLoc] = useState(false);
   const [pinAttempted, setPinAttempted] = useState(false);
   const [showEqForm, setShowEqForm] = useState(false);
   const [editingEqId, setEditingEqId] = useState<string | null>(null);
+  const [editingInventoryManaged, setEditingInventoryManaged] = useState(false);
   const [locBaseline, setLocBaseline] = useState<string>("");
   const [eqBaseline, setEqBaseline] = useState<string>("");
   const [locDraft, setLocDraft] = useState<LocDraft>({
@@ -213,39 +217,36 @@ export default function SedeDetalle() {
   const eqDirty = showEqForm && eqKey(eqDraft) !== eqBaseline;
   const dirty = locDirty || eqDirty;
 
+  const disablePrevention = usePreventRemove(dirty && !leaveAllowed, ({ repeat }) => {
+    void askDiscard().then((ok) => {
+      if (!ok) return;
+      setLeaveAllowed(true);
+      repeat();
+    });
+  });
+
   const canLeave = useCallback(async () => {
-    if (allowLeave.current || !dirty) return true;
+    if (leaveAllowed || !dirty) return true;
     return askDiscard();
-  }, [dirty]);
+  }, [dirty, leaveAllowed]);
 
   useEffect(() => {
     setLeaveGuard(async () => {
       const ok = await canLeave();
       if (!ok) return false;
-      allowLeave.current = true;
+      setLeaveAllowed(true);
+      disablePrevention();
       router.replace("/office/clientes");
       return true;
     });
     return () => setLeaveGuard(null);
-  }, [canLeave]);
-
-  useEffect(() => {
-    const unsub = navigation.addListener("beforeRemove", (event) => {
-      if (allowLeave.current || !dirty) return;
-      event.preventDefault();
-      void askDiscard().then((ok) => {
-        if (!ok) return;
-        allowLeave.current = true;
-        navigation.dispatch(event.data.action);
-      });
-    });
-    return unsub;
-  }, [navigation, dirty]);
+  }, [canLeave, disablePrevention]);
 
   async function goBack() {
     const ok = await canLeave();
     if (!ok) return;
-    allowLeave.current = true;
+    setLeaveAllowed(true);
+    disablePrevention();
     if (id) router.replace(`/office/clientes/${id}`);
     else router.replace("/office/clientes");
   }
@@ -267,6 +268,7 @@ export default function SedeDetalle() {
     }
     setShowEqForm(false);
     setEditingEqId(null);
+    setEditingInventoryManaged(false);
   }
 
   async function saveLocation() {
@@ -296,8 +298,8 @@ export default function SedeDetalle() {
       });
       setEditingLoc(false);
       setPinAttempted(false);
-      setMessage("Sede actualizada");
       await reload();
+      setSavedTitle("Sede actualizada");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar la sede");
     } finally {
@@ -313,7 +315,8 @@ export default function SedeDetalle() {
     setError("");
     try {
       await deleteLocation(token, location.id);
-      allowLeave.current = true;
+      setLeaveAllowed(true);
+      disablePrevention();
       router.replace(`/office/clientes/${id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo eliminar la sede");
@@ -335,6 +338,7 @@ export default function SedeDetalle() {
         }
       : { modelId: "", serial: "", status: "operational" };
     setEditingEqId(eq?.id ?? null);
+    setEditingInventoryManaged(Boolean(eq?.inventory_managed));
     setEqDraft(next);
     setEqBaseline(eqKey(next));
     setShowEqForm(true);
@@ -354,10 +358,12 @@ export default function SedeDetalle() {
         serial: eqDraft.serial.trim(),
         status: eqDraft.status,
       };
-      if (editingEqId) await updateEquipment(token, editingEqId, body);
-      else await createEquipment(token, id, body);
+      if (!editingEqId) return;
+      await updateEquipment(token, editingEqId, body);
       setShowEqForm(false);
-      setMessage(editingEqId ? "Impresora actualizada" : "Impresora asignada");
+      setEditingEqId(null);
+      setEditingInventoryManaged(false);
+      setMessage("Impresora actualizada");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar el equipo");
@@ -378,6 +384,27 @@ export default function SedeDetalle() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo eliminar el equipo");
     }
+  }
+
+  if (savedTitle) {
+    return <SentSuccessOverlay title={savedTitle} subtitle={"La sede quedó guardada correctamente."} onDone={closeSaved} />;
+  }
+
+  if (showEqForm && !editingEqId && id && locationId) {
+    return (
+      <PrinterRentalForm
+        scanFirst
+        cancelToClients
+        companyId={id}
+        locationId={locationId}
+        models={models}
+        onCancel={() => setShowEqForm(false)}
+        onSaved={() => {
+          setShowEqForm(false);
+          void reload();
+        }}
+      />
+    );
   }
 
   return (
@@ -429,6 +456,7 @@ export default function SedeDetalle() {
                   value={locDraft.accessContact}
                   onChangeText={(accessContact) => setLocDraft((d) => ({ ...d, accessContact }))}
                   style={styles.input}
+                  maxLength={ACCESS_CONTACT_MAX}
                   placeholder="Ej. Sarah Chen"
                   placeholderTextColor={stitch.secondary}
                 />
@@ -437,6 +465,7 @@ export default function SedeDetalle() {
                   value={locDraft.accessContactTitle}
                   onChangeText={(accessContactTitle) => setLocDraft((d) => ({ ...d, accessContactTitle }))}
                   style={styles.input}
+                  maxLength={ACCESS_CONTACT_TITLE_MAX}
                   placeholder="Ej. Recepcionista"
                   placeholderTextColor={stitch.secondary}
                 />
@@ -446,6 +475,7 @@ export default function SedeDetalle() {
                   onChangeText={(notes) => setLocDraft((d) => ({ ...d, notes }))}
                   style={[styles.input, styles.notesInput]}
                   multiline
+                  maxLength={ACCESS_NOTES_MAX}
                   placeholder={"Una instrucción por línea"}
                   placeholderTextColor={stitch.secondary}
                 />
@@ -541,19 +571,35 @@ export default function SedeDetalle() {
             </Pressable>
           </View>
 
-          {showEqForm ? (
+          {showEqForm && editingEqId ? (
             <Card style={styles.form}>
-              <Text style={styles.blockTitle}>{editingEqId ? "Editar impresora" : "Asignar impresora"}</Text>
-              <SelectMenu
-                label="Modelo de impresora"
-                value={eqDraft.modelId}
-                options={models}
-                onChange={(modelId) => setEqDraft((d) => ({ ...d, modelId }))}
-                placeholder="Elegir impresora del catálogo"
-                maxHeight={240}
-              />
-              <Text style={styles.label}>Serie</Text>
-              <TextInput value={eqDraft.serial} onChangeText={(serial) => setEqDraft((d) => ({ ...d, serial }))} style={styles.input} />
+              <Text style={styles.blockTitle}>Editar impresora</Text>
+              {editingInventoryManaged ? (
+                <>
+                  <Text style={styles.label}>Modelo</Text>
+                  <Text style={styles.readonly}>
+                    {models.find((row) => row.id === eqDraft.modelId)?.label ?? eqDraft.modelId}
+                  </Text>
+                  <Text style={styles.label}>N/S</Text>
+                  <Text style={styles.readonlySerial} selectable>{eqDraft.serial}</Text>
+                  <Text style={styles.inventoryHint}>
+                    Gestionado desde inventario. Si el N/S está mal, devuélvela en bodega y vuelve a asignar la máquina correcta.
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <SelectMenu
+                    label="Modelo de impresora"
+                    value={eqDraft.modelId}
+                    options={models}
+                    onChange={(modelId) => setEqDraft((d) => ({ ...d, modelId }))}
+                    placeholder="Elegir impresora del catálogo"
+                    maxHeight={240}
+                  />
+                  <Text style={styles.label}>Serie</Text>
+                  <TextInput value={eqDraft.serial} onChangeText={(serial) => setEqDraft((d) => ({ ...d, serial }))} style={styles.input} />
+                </>
+              )}
               <SelectMenu
                 label="Estado"
                 value={eqDraft.status}
@@ -573,7 +619,7 @@ export default function SedeDetalle() {
           ) : null}
 
           {equipment.length === 0 ? (
-            <EmptyBanner message="Sin impresoras" icon="print" />
+            <EmptyPanda sad title="Aún no hay impresoras" />
           ) : (
             <View style={styles.listPanel}>
               <ScrollView style={styles.listScroll} nestedScrollEnabled showsVerticalScrollIndicator>
@@ -611,9 +657,11 @@ export default function SedeDetalle() {
                         >
                           <Icon name="menu-book" size={18} color={stitch.secondary} />
                         </Pressable>
-                        <Pressable onPress={() => void removeEquipment(eq)} style={styles.iconBtn}>
-                          <Icon name="delete-outline" size={18} color={stitch.error} />
-                        </Pressable>
+                        {eq.inventory_managed ? null : (
+                          <Pressable onPress={() => void removeEquipment(eq)} style={styles.iconBtn}>
+                            <Icon name="delete-outline" size={18} color={stitch.error} />
+                          </Pressable>
+                        )}
                       </View>
                     </View>
                   );
@@ -704,6 +752,9 @@ const styles = StyleSheet.create({
   iconBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   form: { gap: 10 },
   label: { ...type.labelSm, color: stitch.secondary, letterSpacing: 0.2 },
+  readonly: { ...type.bodyMd, color: stitch.onSurface, fontWeight: "600" },
+  readonlySerial: { ...type.headlineMd, color: stitch.onSurface, letterSpacing: 0.5 },
+  inventoryHint: { ...type.bodyMd, color: stitch.secondary, lineHeight: 20 },
   input: {
     backgroundColor: stitch.surfaceContainerLowest,
     borderWidth: 1,

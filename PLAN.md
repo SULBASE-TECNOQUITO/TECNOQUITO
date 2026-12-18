@@ -55,6 +55,12 @@ flowchart LR
 - [x] **11. Portar Expo** — cliente, técnico y oficina en `apps/mobile`. La web exportada está en `apps/worker/public` y el Worker la sirve.
 - [x] **12. Push Expo** — guardar token y enviar en las transiciones que hoy disparan push. Mapa en vivo en D1. Durable Objects solo si más adelante hace falta WebSocket.
 
+- [x] **13. Inventario desde Catálogo** — códigos de fábrica, existencias por producto, impresoras por número de serie e historial de entradas y salidas. Lectura desde la cámara web del celular y desde lectores en modo teclado.
+- [x] **14. Recepción de impresoras por lote** — selección del modelo, lectura continua de seriales, resumen editable y aplicación de la entrada completa.
+- [x] **15. Alquiler de impresoras** — asignación a un cliente y sede con vencimiento opcional y salida de stock. La impresora aparece de inmediato en Mis equipos del cliente, sin paso de confirmación. Al asignar se elige **Renta** (vencimiento opcional, renovar y devolver) o **Compra** (sin vencimiento, no se renueva ni se devuelve). El inventario se divide en "En stock", "Rentadas" y "Compradas". También se asigna desde la sede del cliente (`+ Impresora`, origen "Del inventario"); las series del inventario no se registran a mano como equipo del cliente.
+- [x] **16. Devolución y renovación de alquileres** — desde el detalle de la impresora en Oficina. La devolución regresa la impresora al stock y la renovación amplía el vencimiento. Ambas quedan en el historial con fecha, hora y responsable.
+- [ ] **17. Despliegue a producción** — por ahora todo el trabajo (puntos 13 a 16) está **solo en local**. Pendiente: aplicar las migraciones `0021` a `0027` en D1 remoto, desplegar el Worker y probar en producción.
+
 ## Fuera de alcance (por ahora)
 
 - OCR.

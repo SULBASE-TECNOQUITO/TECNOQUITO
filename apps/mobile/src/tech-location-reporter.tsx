@@ -7,8 +7,8 @@ import { readToken } from "./session";
 const MIN_SEND_MS = 15000;
 
 /**
- * Mientras la PWA del técnico está abierta, reporta GPS a la oficina.
- * Al cerrar la app / pestaña el navegador deja de emitir ubicación.
+ * Mientras la app del técnico está abierta, reporta GPS a la oficina.
+ * En segundo plano el sistema puede pausar la ubicación.
  */
 export function TechLocationReporter() {
   const lastSentAt = useRef(0);
@@ -16,8 +16,6 @@ export function TechLocationReporter() {
   const sending = useRef(false);
 
   useEffect(() => {
-    if (Platform.OS !== "web") return;
-
     let alive = true;
 
     async function push(fix: GeoFix, force = false) {

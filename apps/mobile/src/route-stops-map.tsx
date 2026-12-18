@@ -3,38 +3,13 @@ import { Platform, Text, View, StyleSheet, type LayoutChangeEvent, type StylePro
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CITY_MAP_ZOOM, DEFAULT_MAP_ZOOM, QUITO_CENTER } from "./geo";
+import { ROUTE_FOCUS_ZOOM as FOCUS_ZOOM, routeStopColors } from "./route-map-presentation";
+import type { HomeBaseMarker, RouteStopMarker, RouteStopsMapProps } from "./route-stops-map-types";
 import { stitch, type as typography } from "./theme";
 
-export type RouteStopMarker = {
-  id: string;
-  stopNumber: number;
-  latitude: number;
-  longitude: number;
-  urgent?: boolean;
-  /** Color del pin (p. ej. técnico asignado). Si no hay, usa urgente/azul. */
-  color?: string;
-};
+export type { HomeBaseMarker, RouteStopMarker, RouteStopsMapProps } from "./route-stops-map-types";
 
-export type HomeBaseMarker = {
-  label: string;
-  latitude: number;
-  longitude: number;
-};
-
-type Props = {
-  stops: RouteStopMarker[];
-  homeBase?: HomeBaseMarker | null;
-  /** Cuando true, el mapa hace zoom a focusStopId. Si false, vista general. */
-  followFocus?: boolean;
-  focusStopId?: string | null;
-  onSelectStop?: (id: string) => void;
-  /** Mantener presionado un pin (móvil / clic derecho). */
-  onLongSelectStop?: (id: string) => void;
-  style?: StyleProp<ViewStyle>;
-};
-
-/** Zoom al enfocar una parada: amplio (menos preciso) para no “pegarse” a la calle. */
-const FOCUS_ZOOM = 11;
+type Props = RouteStopsMapProps;
 
 function focusOn(map: L.Map, latitude: number, longitude: number) {
   const target: L.LatLngExpression = [latitude, longitude];
@@ -59,18 +34,11 @@ function mapRefAlive(map: L.Map) {
   return Boolean(container?.isConnected);
 }
 
-const UNASSIGNED_PIN = "#C4C4C4";
-const UNASSIGNED_PIN_TEXT = "#5a5a5a";
-/** Prioritario: grisáceo-rojo tenue (nunca color de técnico). */
-const URGENT_PIN = "#C9A3A3";
-const URGENT_PIN_TEXT = "#5c3a3a";
-
 function numberedIcon(stopNumber: number, urgent: boolean, focused: boolean, color?: string) {
   const assigned = Boolean(color);
   // Prioritario sin asignar → grisáceo-rojo. Al asignar técnico se quita y usa su color.
   const showUrgentWash = urgent && !assigned;
-  const bg = assigned ? color! : showUrgentWash ? URGENT_PIN : UNASSIGNED_PIN;
-  const fg = assigned ? "#fff" : showUrgentWash ? URGENT_PIN_TEXT : UNASSIGNED_PIN_TEXT;
+  const { background: bg, foreground: fg } = routeStopColors(urgent, color);
   const size = focused ? 34 : 28;
   return L.divIcon({
     className: "tq-stop-marker",
@@ -226,7 +194,7 @@ export function RouteStopsMap({
         onSelectRef.current?.(stop.id);
       });
       marker.on("contextmenu", (event) => {
-        L.DomEvent.preventDefault(event);
+        event.originalEvent.preventDefault();
         onLongSelectRef.current?.(stop.id);
       });
       marker.on("mousedown", startLong);

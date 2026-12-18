@@ -2,7 +2,18 @@ import { useState } from "react";
 import { Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
 import { radius, stitch, type } from "./theme";
 
-export type SelectOption = { id: string; label: string };
+export type SelectOption = { id: string; label: string; description?: string };
+
+export function companyLocationOption(loc: {
+  id: string;
+  label: string;
+  address?: string;
+  province_name?: string;
+  canton_name?: string;
+}): SelectOption {
+  const address = loc.address?.trim() || [loc.province_name, loc.canton_name].filter(Boolean).join(", ");
+  return address ? { id: loc.id, label: loc.label, description: address } : { id: loc.id, label: loc.label };
+}
 
 type Props = {
   label: string;
@@ -28,9 +39,16 @@ export function SelectMenu({
     <View style={styles.wrap}>
       <Text style={styles.label}>{label}</Text>
       <Pressable style={styles.trigger} onPress={() => setOpen((current) => !current)}>
-        <Text style={[styles.triggerText, !selected && styles.placeholder]} numberOfLines={1}>
-          {selected?.label || placeholder}
-        </Text>
+        <View style={styles.triggerBody}>
+          <Text style={[styles.triggerText, !selected && styles.placeholder]} numberOfLines={1}>
+            {selected?.label || placeholder}
+          </Text>
+          {selected?.description ? (
+            <Text style={styles.triggerDetail} numberOfLines={2}>
+              {selected.description}
+            </Text>
+          ) : null}
+        </View>
         <Text style={styles.caret}>{open ? "▴" : "▾"}</Text>
       </Pressable>
       {open ? (
@@ -55,9 +73,14 @@ export function SelectMenu({
                       setOpen(false);
                     }}
                   >
-                    <Text style={[styles.rowText, on && styles.rowTextOn]} numberOfLines={1}>
+                    <Text style={[styles.rowText, on && styles.rowTextOn]} numberOfLines={2}>
                       {item.label}
                     </Text>
+                    {item.description ? (
+                      <Text style={[styles.rowDetail, on && styles.rowDetailOn]} numberOfLines={2}>
+                        {item.description}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 );
               })
@@ -84,7 +107,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  triggerText: { ...type.bodyMd, color: stitch.onSurface, fontWeight: "600", flex: 1 },
+  triggerBody: { flex: 1, gap: 2, minWidth: 0 },
+  triggerText: { ...type.bodyMd, color: stitch.onSurface, fontWeight: "600" },
+  triggerDetail: { ...type.labelSm, color: stitch.secondary },
   placeholder: { color: stitch.secondary, fontWeight: "400" },
   caret: { color: stitch.primary, fontSize: 14 },
   menu: {
@@ -103,5 +128,7 @@ const styles = StyleSheet.create({
   rowOn: { backgroundColor: "#fff1f1" },
   rowText: { ...type.bodyMd, color: stitch.onSurface },
   rowTextOn: { color: stitch.primary, fontWeight: "700" },
+  rowDetail: { ...type.labelSm, color: stitch.secondary, marginTop: 2 },
+  rowDetailOn: { color: stitch.primary },
   empty: { ...type.bodyMd, color: stitch.secondary, padding: 14 },
 });

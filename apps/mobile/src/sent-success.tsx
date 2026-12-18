@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
-import { Animated, Easing, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Modal, Platform, StyleSheet, Text, View } from "react-native";
 import { Icon } from "./chrome";
 import { stitch, type } from "./theme";
 
 const HOLD_MS = 3000;
+// Mismo verde que las demás pantallas de éxito (solicitud enviada, informe enviado).
+const SUCCESS = "#9fd6a1";
 
 /** Overlay tipo “visto / enviado” con check animado (~3 s). */
 export function SentSuccessOverlay({
@@ -44,51 +46,58 @@ export function SentSuccessOverlay({
   }, [scale, opacity, check, content, onDone]);
 
   return (
-    <View style={styles.screen} accessibilityRole="summary">
-      <View style={styles.center}>
-        <Animated.View style={[styles.badge, { opacity, transform: [{ scale }] }]}>
-          <Animated.View style={{ opacity: check, transform: [{ scale: checkScale }] }}>
-            <Icon name="check" size={56} color="#fff" />
+    <Modal visible transparent animationType="fade" onRequestClose={onDone} statusBarTranslucent>
+      <View style={styles.screen} accessibilityRole="summary">
+        <View style={styles.center}>
+          <Animated.View style={[styles.badge, { opacity, transform: [{ scale }] }]}>
+            <Animated.View style={{ opacity: check, transform: [{ scale: checkScale }] }}>
+              <Icon name="check" size={56} color="#fff" />
+            </Animated.View>
           </Animated.View>
-        </Animated.View>
-        <Animated.View
-          style={[
-            styles.copy,
-            {
-              opacity: content,
-              transform: [
-                {
-                  translateY: content.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [12, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          <Text style={styles.title}>{title}</Text>
-          {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
-        </Animated.View>
+          <Animated.View
+            style={[
+              styles.copy,
+              {
+                opacity: content,
+                transform: [
+                  {
+                    translateY: content.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [12, 0],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <Text style={styles.title}>{title}</Text>
+            {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
+          </Animated.View>
+        </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    width: "100%",
+    minHeight: "100%",
     backgroundColor: stitch.surface,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
+    ...(Platform.OS === "web"
+      ? ({ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 10000 } as const)
+      : null),
   },
   center: { alignItems: "center", gap: 20, maxWidth: 360 },
   badge: {
     width: 112,
     height: 112,
     borderRadius: 56,
-    backgroundColor: stitch.primary,
+    backgroundColor: SUCCESS,
     alignItems: "center",
     justifyContent: "center",
   },

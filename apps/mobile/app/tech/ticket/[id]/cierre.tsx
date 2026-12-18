@@ -1,3 +1,5 @@
+import { fromByteArray } from "base64-js";
+import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -14,6 +16,7 @@ import {
 } from "react-native";
 import {
   TEXT_MAX,
+  apiUrl,
   loadMe,
   loadTicketReport,
   mediaObjectUrl,
@@ -22,26 +25,17 @@ import {
   type Ticket,
   type VisitReport,
 } from "../../../../src/api";
-import { Icon, PrimaryButton, Screen, stitchTabOptions } from "../../../../src/chrome";
+import { Icon, PrimaryButton, Screen, useStitchTabOptions } from "../../../../src/chrome";
 import { buildServiceSheetPdf } from "../../../../src/service-sheet-pdf";
 import { SignaturePad } from "../../../../src/signature-pad";
-import { SlideToConfirm } from "../../../../src/slide-to-confirm";
-import { pickImageFile } from "../../../../src/pick-media";
+import { ConfirmActionButton } from "../../../../src/confirm-action-button";
+import { pickPhoto, photoPreviewUri, releasePhotoPreview } from "../../../../src/pick-media";
 import { readToken } from "../../../../src/session";
 import { radius, space, stitch, type } from "../../../../src/theme";
 
 const MAX_PHOTOS = 10;
 const PAYMENT_OPTIONS = ["Efectivo", "Cheque", "Transferencia", "No Pago", "Otro"] as const;
 const SUCCESS = "#9fd6a1";
-
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [meta, data] = dataUrl.split(",");
-  const mime = meta?.match(/data:(.*?);/)?.[1] || "image/png";
-  const binary = atob(data || "");
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
-}
 
 function registeredSigner(ticket: Ticket | null): { name: string; title: string } {
   const name = ticket?.location_access_contact?.trim() || ticket?.contact_name?.trim() || "";
@@ -58,10 +52,11 @@ function registeredSigner(ticket: Ticket | null): { name: string; title: string 
 export default function CierreConformidad() {
   const { id, stop, of } = useLocalSearchParams<{ id: string; stop?: string; of?: string }>();
   const navigation = useNavigation();
+  const { tabBarStyle: defaultTabBar } = useStitchTabOptions();
   const [report, setReport] = useState<VisitReport | null>(null);
   const [ticket, setTicket] = useState<Ticket | null>(null);
-  const [photos, setPhotos] = useState<{ key: string; preview: string }[]>([]);
-  const [signatureData, setSignatureData] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<{ key: string; preview: string; headers?: Record<string, string> }[]>([]);
+  const [signaturePng, setSignaturePng] = useState<Uint8Array<ArrayBuffer> | null>(null);
   const [otherSigner, setOtherSigner] = useState(false);
   const [signerName, setSignerName] = useState("");
   const [signerTitle, setSignerTitle] = useState("");
@@ -78,7 +73,6 @@ export default function CierreConformidad() {
 
   useEffect(() => {
     const tabs = navigation.getParent();
-    const defaultTabBar = stitchTabOptions().tabBarStyle;
     if (sent) {
       tabs?.setOptions({
         tabBarStyle: { display: "none", height: 0, overflow: "hidden" },
@@ -89,7 +83,7 @@ export default function CierreConformidad() {
     return () => {
       tabs?.setOptions({ tabBarStyle: defaultTabBar });
     };
-  }, [sent, navigation]);
+  }, [sent, navigation, defaultTabBar]);
 
   useEffect(() => {
     if (!sent) return;
@@ -133,7 +127,8 @@ export default function CierreConformidad() {
         try {
           const parsed = JSON.parse(data.report.photos_json || "[]") as unknown;
           const keys = Array.isArray(parsed) ? parsed.map(String).slice(0, MAX_PHOTOS) : [];
-          setPhotos(keys.map((key) => ({ key, preview: mediaObjectUrl(key) })));
+          const headers = Platform.OS === "web" ? undefined : { Authorization: `Bearer ${token}` };
+          setPhotos(keys.map((key) => ({ key, preview: mediaObjectUrl(key), headers })));
         } catch {
           setPhotos([]);
         }
@@ -176,13 +171,13 @@ export default function CierreConformidad() {
     }
     const token = await readToken();
     if (!token || !id) return;
-    const file = await pickImageFile();
-    if (!file) return;
     setBusy(true);
     setError("");
     try {
-      const key = await uploadReportAsset(token, id, "photo", file, file.type || "image/jpeg");
-      const preview = URL.createObjectURL(file);
+      const photo = await pickPhoto();
+      if (!photo) return;
+      const key = await uploadReportAsset(token, id, "photo", photo.file, photo.contentType, randomUUID());
+      const preview = photoPreviewUri(photo);
       setPhotos((prev) => [...prev, { key, preview }].slice(0, MAX_PHOTOS));
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo subir la foto");
@@ -195,7 +190,7 @@ export default function CierreConformidad() {
     setPhotos((prev) => {
       const next = prev.filter((p) => p.key !== key);
       const removed = prev.find((p) => p.key === key);
-      if (removed?.preview.startsWith("blob:")) URL.revokeObjectURL(removed.preview);
+      releasePhotoPreview(removed?.preview);
       return next;
     });
     setError("");
@@ -212,7 +207,7 @@ export default function CierreConformidad() {
       setError("Agrega al menos una foto de evidencia");
       return;
     }
-    if (!signatureData) {
+    if (!signaturePng) {
       setError("La firma del cliente es requerida");
       return;
     }
@@ -239,8 +234,9 @@ export default function CierreConformidad() {
         token,
         id,
         "signature",
-        dataUrlToBlob(signatureData),
+        signaturePng.buffer,
         "image/png",
+        randomUUID(),
       );
       let tasks: string[] = [];
       try {
@@ -285,19 +281,19 @@ export default function CierreConformidad() {
         toner_levels_json: JSON.stringify(tonerLevels),
       };
       let outputPdfKey: string | null = null;
-      if (ticket && typeof document !== "undefined") {
+      if (ticket) {
         try {
-          const pdfBlob = await buildServiceSheetPdf({
+          const pdf = await buildServiceSheetPdf({
             ticket: {
               ...ticket,
               technician_name: ticket.technician_name || me.name,
             },
             report: reportForPdf,
-            logoUrl: "/logo-tecnoquito.png",
+            logoUrl: `${apiUrl()}/logo-tecnoquito.png`,
             techSignatureUrl: me.signatureKey ? mediaObjectUrl(me.signatureKey) : null,
-            clientSignatureUrl: signatureData,
+            clientSignatureUrl: `data:image/png;base64,${fromByteArray(signaturePng)}`,
           });
-          outputPdfKey = await uploadReportAsset(token, id, "pdf", pdfBlob, "application/pdf");
+          outputPdfKey = await uploadReportAsset(token, id, "pdf", pdf, "application/pdf", randomUUID());
         } catch {
           outputPdfKey = null;
         }
@@ -368,7 +364,7 @@ export default function CierreConformidad() {
         <Animated.View style={{ opacity: content }}>
           <Pressable
             onPress={() => {
-              navigation.getParent()?.setOptions({ tabBarStyle: stitchTabOptions().tabBarStyle });
+              navigation.getParent()?.setOptions({ tabBarStyle: defaultTabBar });
               router.replace("/tech");
             }}
             style={({ pressed }) => [styles.successButton, pressed && { opacity: 0.9 }]}
@@ -431,7 +427,7 @@ export default function CierreConformidad() {
       <View style={styles.photos}>
         {photos.map((photo) => (
           <View key={photo.key} style={styles.thumbWrap}>
-            <Image source={{ uri: photo.preview }} style={styles.thumb} />
+            <Image source={{ uri: photo.preview, headers: photo.headers }} style={styles.thumb} />
             <Pressable
               onPress={() => removePhoto(photo.key)}
               style={styles.removeBtn}
@@ -450,7 +446,7 @@ export default function CierreConformidad() {
       </View>
 
       <Text style={styles.label}>Firma del cliente</Text>
-      <SignaturePad onChange={setSignatureData} />
+      <SignaturePad onChange={setSignaturePng} />
 
       <View style={styles.switchRow}>
         <Text style={styles.switchLabel}>Firmará otra persona</Text>
@@ -481,9 +477,15 @@ export default function CierreConformidad() {
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      <SlideToConfirm
-        label={busy ? "Enviando…" : "Finalizar Servicio y Enviar Informe"}
+      <ConfirmActionButton
+        title="Finalizar servicio y enviar informe"
+        busyTitle="Enviando…"
+        busy={busy}
         disabled={busy || needsSignature}
+        confirm={{
+          title: "¿Finalizar esta visita?",
+          message: "Se enviará el informe al cliente. Revisa firma y datos antes de continuar.",
+        }}
         onConfirm={() => void finalize()}
       />
 

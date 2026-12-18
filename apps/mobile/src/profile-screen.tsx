@@ -1,3 +1,4 @@
+import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   Image,
@@ -9,7 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, useNavigation } from "expo-router";
+import { router, usePreventRemove } from "expo-router";
 import {
   changeMyPassword,
   inviteUser,
@@ -39,7 +40,7 @@ import {
 import { OfficeTeamPanel } from "./office-team-panel";
 import { OfficeTermsPanel } from "./office-terms-panel";
 import { PhoneField } from "./phone-field";
-import { pickImageFile } from "./pick-media";
+import { pickPhoto as selectPhoto, photoPreviewUri, releasePhotoPreview, type PickedPhoto } from "./pick-media";
 import { clearToken, rememberProfile, readToken } from "./session";
 import { SentSuccessOverlay } from "./sent-success";
 import { SignaturePad } from "./signature-pad";
@@ -47,14 +48,6 @@ import { cardShadow, radius, space, stitch, type } from "./theme";
 
 type Panel = "none" | "edit" | "password" | "invite" | "signature" | "team" | "terms";
 
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [meta, data] = dataUrl.split(",");
-  const mime = meta?.match(/data:(.*?);/)?.[1] || "image/png";
-  const binary = atob(data || "");
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
-}
 type IconName = ComponentProps<typeof Icon>["name"];
 
 function webPushPrefKey(userId: string) {
@@ -104,8 +97,7 @@ export function ProfileScreen({
   allowOrgHq?: boolean;
   footer?: ReactNode;
 }) {
-  const navigation = useNavigation();
-  const allowLeave = useRef(false);
+  const [leaveAllowed, setLeaveAllowed] = useState(false);
   const pinRef = useRef<LocationPinControlsHandle>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState("");
@@ -143,10 +135,13 @@ export function ProfileScreen({
   const [inviteEmail, setInviteEmail] = useState("");
   const [invitePhoneCountryId, setInvitePhoneCountryId] = useState(DEFAULT_PHONE_COUNTRY_ID);
   const [invitePhoneNational, setInvitePhoneNational] = useState("");
-  const [invitePhotoFile, setInvitePhotoFile] = useState<Blob | null>(null);
+  const [invitePhotoFile, setInvitePhotoFile] = useState<PickedPhoto | null>(null);
   const [invitePhotoPreview, setInvitePhotoPreview] = useState<string | null>(null);
   const [inviteSent, setInviteSent] = useState(false);
-  const [signatureData, setSignatureData] = useState<string | null>(null);
+  const [signaturePng, setSignaturePng] = useState<Uint8Array<ArrayBuffer> | null>(null);
+
+  useEffect(() => () => releasePhotoPreview(invitePhotoPreview), [invitePhotoPreview]);
+  useEffect(() => () => releasePhotoPreview(localPreview), [localPreview]);
 
   const dirty = useMemo(() => {
     if (panel === "edit") {
@@ -179,7 +174,7 @@ export function ProfileScreen({
       );
     }
     if (panel === "signature") {
-      return Boolean(signatureData);
+      return Boolean(signaturePng);
     }
     return false;
   }, [
@@ -204,12 +199,20 @@ export function ProfileScreen({
     invitePhoneNational,
     invitePhotoFile,
     invitePhotoPreview,
-    signatureData,
+    signaturePng,
   ]);
 
   useEffect(() => {
     void refresh();
   }, []);
+
+  const disablePrevention = usePreventRemove(dirty && !leaveAllowed, ({ repeat }) => {
+    void askDiscard().then((ok) => {
+      if (!ok) return;
+      setLeaveAllowed(true);
+      repeat();
+    });
+  });
 
   useEffect(() => {
     if (!dirty) {
@@ -218,24 +221,14 @@ export function ProfileScreen({
     }
     setLeaveGuard(async () => {
       const ok = await askDiscard();
-      if (ok) allowLeave.current = true;
+      if (ok) {
+        setLeaveAllowed(true);
+        disablePrevention();
+      }
       return ok;
     });
     return () => setLeaveGuard(null);
-  }, [dirty]);
-
-  useEffect(() => {
-    const unsub = navigation.addListener("beforeRemove", (event) => {
-      if (allowLeave.current || !dirty) return;
-      event.preventDefault();
-      void askDiscard().then((ok) => {
-        if (!ok) return;
-        allowLeave.current = true;
-        navigation.dispatch(event.data.action);
-      });
-    });
-    return unsub;
-  }, [navigation, dirty]);
+  }, [dirty, disablePrevention]);
 
   async function refresh() {
     const token = await readToken();
@@ -324,7 +317,7 @@ export function ProfileScreen({
     setInvitePhotoFile(null);
     setInvitePhotoPreview(null);
     setInviteSent(false);
-    setSignatureData(null);
+    setSignaturePng(null);
     setLocalPreview(null);
     setError("");
   }
@@ -346,16 +339,20 @@ export function ProfileScreen({
   }, []);
 
   async function pickInvitePhoto() {
-    const file = await pickImageFile();
-    if (!file) return;
-    setInvitePhotoFile(file);
-    setInvitePhotoPreview(URL.createObjectURL(file));
     setError("");
+    try {
+      const photo = await selectPhoto();
+      if (!photo) return;
+      setInvitePhotoFile(photo);
+      setInvitePhotoPreview(photoPreviewUri(photo));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo seleccionar la foto");
+    }
   }
 
   async function saveSignature() {
     const token = await readToken();
-    if (!token || !me || !signatureData) {
+    if (!token || !me || !signaturePng) {
       setError("Dibuja tu firma antes de guardar");
       return;
     }
@@ -365,8 +362,9 @@ export function ProfileScreen({
       const key = await uploadProfileSignature(
         token,
         me.id,
-        dataUrlToBlob(signatureData),
+        signaturePng.buffer,
         "image/png",
+        randomUUID(),
       );
       const next = await updateMe(token, {
         name: me.name,
@@ -375,7 +373,7 @@ export function ProfileScreen({
         signatureKey: key,
       });
       setMe(next);
-      setSignatureData(null);
+      setSignaturePng(null);
       setPanel("none");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar la firma");
@@ -385,15 +383,16 @@ export function ProfileScreen({
   }
 
   async function pickPhoto() {
-    const file = await pickImageFile();
-    if (!file || !me) return;
-    const token = await readToken();
-    if (!token) return;
+    if (!me) return;
     setBusy(true);
     setError("");
     try {
-      const key = await uploadProfileImage(token, me.id, file, file.type || "image/jpeg");
-      setLocalPreview(URL.createObjectURL(file));
+      const photo = await selectPhoto();
+      if (!photo) return;
+      const token = await readToken();
+      if (!token) throw new Error("Sesión no válida");
+      const key = await uploadProfileImage(token, me.id, photo.file, photo.contentType);
+      setLocalPreview(photoPreviewUri(photo));
       if (panel === "edit") {
         setImageKey(key);
         return;
@@ -533,7 +532,7 @@ export function ProfileScreen({
       let deviceToken: string | undefined;
       if (enabled && typeof localStorage !== "undefined") {
         const stored = localStorage.getItem(webPushPrefKey(me.id));
-        deviceToken = stored || `web:${me.id}:${crypto.randomUUID().slice(0, 8)}`;
+        deviceToken = stored || `web:${me.id}:${randomUUID().slice(0, 8)}`;
         localStorage.setItem(webPushPrefKey(me.id), deviceToken);
         if (typeof Notification !== "undefined" && Notification.permission === "default") {
           await Notification.requestPermission().catch(() => "denied");
@@ -586,8 +585,8 @@ export function ProfileScreen({
         const key = await uploadProfileImage(
           token,
           created.id,
-          invitePhotoFile,
-          invitePhotoFile.type || "image/jpeg",
+          invitePhotoFile.file,
+          invitePhotoFile.contentType,
         );
         await setUserImage(token, created.id, key);
       }
@@ -605,7 +604,8 @@ export function ProfileScreen({
       const ok = await askDiscard();
       if (!ok) return;
     }
-    allowLeave.current = true;
+    setLeaveAllowed(true);
+    disablePrevention();
     await clearToken();
     router.replace("/");
   }
@@ -825,13 +825,13 @@ export function ProfileScreen({
           ) : (
             <Text style={styles.help}>Aún no hay firma guardada.</Text>
           )}
-          <SignaturePad onChange={setSignatureData} />
+          <SignaturePad onChange={setSignaturePng} />
           <View style={styles.actions}>
             <OutlineButton title="Cancelar" onPress={() => void closePanel()} />
             <PrimaryButton
               title={busy ? "Guardando…" : me?.signatureKey ? "Reemplazar firma" : "Guardar firma"}
               onPress={() => void saveSignature()}
-              disabled={busy || !signatureData}
+              disabled={busy || !signaturePng}
             />
           </View>
         </Card>
@@ -866,7 +866,7 @@ export function ProfileScreen({
                 label={me?.signatureKey ? "Cambiar firma" : "Guardar firma"}
                 value={me?.signatureKey ? "Lista" : "Falta"}
                 onPress={() => {
-                  setSignatureData(null);
+                  setSignaturePng(null);
                   setPanel("signature");
                   setError("");
                 }}

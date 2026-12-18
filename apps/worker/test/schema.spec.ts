@@ -36,9 +36,9 @@ describe("esquema D1", () => {
     )
       .bind("u1", "Oficina", "oficina@example.com", now, now)
       .run();
-    await env.DB.prepare(`insert into geo_provinces (id, name) values ('pichincha', 'Pichincha')`).run();
+    await env.DB.prepare(`insert or ignore into geo_provinces (id, name) values ('pichincha', 'Pichincha')`).run();
     await env.DB.prepare(
-      `insert into geo_cantons (id, province_id, name) values ('quito', 'pichincha', 'Quito')`,
+      `insert or ignore into geo_cantons (id, province_id, name) values ('quito', 'pichincha', 'Quito')`,
     ).run();
     await env.DB.prepare(`insert into companies (id, name, created_at) values ('c1', 'Acme', ?)`).bind(now).run();
     await env.DB.prepare(
@@ -47,7 +47,7 @@ describe("esquema D1", () => {
       .bind(now)
       .run();
     await env.DB.prepare(
-      `insert into equipment_models (id, family, name, ppm) values ('im-c300', 'IM', 'IM C300', 30)`,
+      `insert or ignore into equipment_models (id, family, name, ppm) values ('im-c300', 'IM', 'IM C300', 30)`,
     ).run();
     await env.DB.prepare(
       `insert into equipment (id, company_id, location_id, model_id, serial, created_at) values ('e1', 'c1', 'l1', 'im-c300', 'SN1', ?)`,

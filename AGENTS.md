@@ -62,6 +62,19 @@ No cargar `cf` CLI, `nextjs-on-cloudflare`, Sandbox ni Agents SDK salvo petició
   - Todos los PRs de Dependabot apuntan primero a `staging` para probarlos antes de pasar a `main`.
   - No hay auto-merge, especialmente en versiones mayores (`major`), que se revisan manualmente antes de fusionar.
 
+## Pruebas (cualquier agente: Cursor, Claude, ChatGPT, …)
+
+- Skill del repo (detalle y plantillas): [.cursor/skills/tecnoquito-tests/SKILL.md](./.cursor/skills/tecnoquito-tests/SKILL.md).
+- Antes de **cerrar un punto del PLAN** o dar por lista una **PR** hacia `staging` / `main`:
+
+  ```bash
+  npm run check
+  npm test
+  ```
+
+  El CI en GitHub ejecuta ambos más `build`; un PR puede fallar en typecheck aunque solo hayas corrido `npm test` en local.
+- Worker: tests en `apps/worker/test/*.spec.ts` (Vitest + D1). Mobile: lógica pura en `.ts` con `node --test` (ver ejemplos en `apps/mobile/src/*.test.*`).
+
 ## Comandos esperados (cuando exista el Worker)
 
 ```bash
@@ -74,7 +87,8 @@ npx wrangler d1 migrations apply <DB_NAME> --local
 # Tipos
 npx wrangler types
 
-# Tests (deben pasar antes de cerrar un punto)
+# Typecheck worker + tests (antes de PR o cerrar un punto del PLAN)
+npm run check
 npm test
 ```
 

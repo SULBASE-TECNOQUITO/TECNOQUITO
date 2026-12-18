@@ -24,7 +24,7 @@ import {
 } from "../../src/api";
 import { CancelTicketModal } from "../../src/cancel-ticket-modal";
 import { CreateTicketModal } from "../../src/create-ticket-modal";
-import { AppHeader, Badge, Icon, PrimaryButton, ticketStatus } from "../../src/chrome";
+import { AppHeader, Badge, Icon, PrimaryButton, ticketStatus, useStitchTabOptions } from "../../src/chrome";
 import { useClientBoot } from "../../src/client-boot";
 import { openPhoneCall, openWhatsApp } from "../../src/geo";
 import { askDiscard, setLeaveGuard } from "../../src/leave-guard";
@@ -33,7 +33,7 @@ import { OfficeItemsBar, type OfficeItemsSection } from "../../src/office-items-
 import { RouteStopsMap, type RouteStopMarker } from "../../src/route-stops-map";
 import { SelectMenu } from "../../src/select-menu";
 import { readToken } from "../../src/session";
-import { SlideToConfirm } from "../../src/slide-to-confirm";
+import { ConfirmActionButton } from "../../src/confirm-action-button";
 import { addDaysKey, bogotaDateKey, dateKeyFromIso, formatBogotaDayLabel, formatBogotaTime } from "../../src/time-bogota";
 import { TICKET_TYPE_LABEL, VISIT_STATUS_LABEL, radius, space, stitch, type } from "../../src/theme";
 
@@ -133,6 +133,7 @@ export default function OfficeHome() {
   const { dayKey, setDayKey } = useOfficeDay();
   const params = useLocalSearchParams<{ focus?: string; day?: string; section?: string }>();
   const navigation = useNavigation();
+  const { tabBarStyle: defaultTabBar } = useStitchTabOptions();
   const allowLeave = useRef(false);
   const [section, setSection] = useState<"calendar" | "tickets">(
     params.section === "tickets" || params.focus ? "tickets" : "calendar",
@@ -187,14 +188,6 @@ export default function OfficeHome() {
   }
 
   function setTabBarHidden(hidden: boolean) {
-    const defaultTabBar = {
-      backgroundColor: stitch.surface,
-      borderTopLeftRadius: 16,
-      borderTopRightRadius: 16,
-      height: 72,
-      paddingTop: 4,
-      borderTopWidth: 0,
-    };
     const hiddenStyle = {
       display: "none" as const,
       height: 0,
@@ -225,7 +218,7 @@ export default function OfficeHome() {
     const hide = (section === "tickets" && step === "summary") || publishedOk;
     setTabBarHidden(hide);
     return () => setTabBarHidden(false);
-  }, [section, step, publishedOk, navigation]);
+  }, [section, step, publishedOk, navigation, defaultTabBar]);
 
   useEffect(() => {
     if (!publishedOk) return;
@@ -1269,10 +1262,15 @@ export default function OfficeHome() {
               })}
 
               <View style={styles.publishWrap}>
-                <SlideToConfirm
-                  key={canGoSummary ? "publish-ready" : "publish-wait"}
-                  label={busy ? "Publicando…" : "Desliza para publicar ruta"}
+                <ConfirmActionButton
+                  title="Publicar ruta"
+                  busyTitle="Publicando…"
+                  busy={busy}
                   disabled={!canGoSummary || busy}
+                  confirm={{
+                    title: "¿Publicar ruta?",
+                    message: "Los técnicos verán las asignaciones del día. Puedes ajustar antes si falta algo.",
+                  }}
                   onConfirm={() => void publish()}
                 />
               </View>

@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { loadVisitReports, type VisitReportListItem } from "../../../src/api";
 import { Badge, Card, EmptyBanner, Icon, OutlineButton, Screen } from "../../../src/chrome";
 import { ensureReportPdf } from "../../../src/ensure-report-pdf";
@@ -53,7 +53,7 @@ export default function InformesEnviados() {
   const missingPdf = useMemo(() => reports.filter((r) => !hasPdf(r)), [reports]);
 
   async function generateMissingPdfs() {
-    if (Platform.OS !== "web" || backfillBusy) return;
+    if (backfillBusy) return;
     const token = await readToken();
     if (!token) return;
     setBackfillBusy(true);
@@ -90,7 +90,7 @@ export default function InformesEnviados() {
       <Text style={styles.title}>INFORMES</Text>
       <Text style={styles.sub}>Fichas de servicio finalizadas por los técnicos.</Text>
 
-      {missingPdf.length > 0 && Platform.OS === "web" ? (
+      {missingPdf.length > 0 ? (
         <View style={styles.backfill}>
           <OutlineButton
             title={
