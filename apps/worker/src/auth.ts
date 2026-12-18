@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { bearer, captcha } from "better-auth/plugins";
+import { googleSocialProvider } from "./auth-providers";
 import { queueMailWithLink } from "./mail";
 
 function authTrustedOrigins(env: Env): string[] {
@@ -16,11 +17,13 @@ function authTrustedOrigins(env: Env): string[] {
 
 export function createAuth(env: Env) {
   const secret = env.TURNSTILE_SECRET?.trim();
+  const google = googleSocialProvider(env);
   return betterAuth({
     database: env.DB,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: authTrustedOrigins(env),
+    ...(google ? { socialProviders: { google } } : {}),
     // Sesión de 30 días que se renueva a diario mientras la app se use (por defecto eran 7 días).
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     emailAndPassword: {

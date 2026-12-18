@@ -1,4 +1,5 @@
 import { handleAdmin } from "./admin";
+import { authProvidersPublic } from "./auth-providers";
 import { createAuth } from "./auth";
 import { handleBusiness } from "./business";
 import { handleMcp } from "./mcp";
@@ -50,6 +51,10 @@ async function handleRequest(request: Request, env: Env, ctx: ExecutionContext):
 
     if (request.method === "GET" && url.pathname === "/health") {
       return health(env, requestId);
+    }
+
+    if (request.method === "GET" && url.pathname === "/v1/auth/providers") {
+      return Response.json(authProvidersPublic(env));
     }
 
     if (url.pathname.startsWith("/api/auth/")) {

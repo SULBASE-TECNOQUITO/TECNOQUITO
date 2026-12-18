@@ -35,6 +35,8 @@ jobs:
           BETTER_AUTH_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/credential
           TURNSTILE_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/TURNSTILE_SECRET
           RESEND_API_KEY: op://Tecnoquito/tecnoquito-worker (staging)/RESEND_API_KEY
+          GOOGLE_CLIENT_ID: op://Tecnoquito/tecnoquito-worker (staging)/GOOGLE_CLIENT_ID
+          GOOGLE_CLIENT_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/GOOGLE_CLIENT_SECRET
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -52,6 +54,8 @@ jobs:
         run: npm run check
 
       - name: Build Expo Web bundle
+        env:
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ env.GOOGLE_CLIENT_ID }}
         run: npm run build
 
       - name: Run tests
@@ -69,7 +73,13 @@ jobs:
         working-directory: apps/worker
         run: |
           node -e '
-            const keys = ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET", "RESEND_API_KEY"];
+            const keys = [
+              "BETTER_AUTH_SECRET",
+              "TURNSTILE_SECRET",
+              "RESEND_API_KEY",
+              "GOOGLE_CLIENT_ID",
+              "GOOGLE_CLIENT_SECRET",
+            ];
             const out = {};
             for (const k of keys) out[k] = process.env[k] ?? "";
             process.stdout.write(JSON.stringify(out));
