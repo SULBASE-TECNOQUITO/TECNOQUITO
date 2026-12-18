@@ -58,8 +58,13 @@ describe("auth", () => {
       new Request(`${origin}/api/auth/get-session`, { headers: headers({ cookie }) }),
     );
     expect(session.status).toBe(200);
-    const body = (await session.json()) as { user: { role: string } };
+    expect(session.headers.get("set-auth-token")).toBeNull();
+    const body = (await session.json()) as {
+      user: { role: string };
+      session: { token: string };
+    };
     expect(body.user.role).toBe("supervisor");
+    expect(body.session.token.length).toBeGreaterThan(10);
 
     const bearer = await exports.default.fetch(
       new Request(`${origin}/api/auth/get-session`, {

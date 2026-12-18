@@ -50,6 +50,12 @@ export function createAuth(env: Env) {
         active: { type: "boolean", required: false, defaultValue: true, input: false },
       },
     },
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google", "microsoft"],
+      },
+    },
     advanced: {
       defaultCookieAttributes: {
         httpOnly: true,

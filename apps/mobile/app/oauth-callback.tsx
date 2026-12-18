@@ -2,8 +2,12 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { homeFor, isAuthError, loadMe, loadSession } from "../src/api";
+import { EmptyPanda } from "../src/empty-panda";
 import { bearerFromOAuthSession } from "../src/google-sign-in";
 import { clearToken, rememberProfile, saveToken } from "../src/session";
+
+const oauthIncomplete =
+  "No se completó el inicio de sesión con tu cuenta. Vuelve al inicio e inténtalo de nuevo.";
 
 export default function OAuthCallback() {
   const [error, setError] = useState("");
@@ -13,7 +17,7 @@ export default function OAuthCallback() {
       try {
         const token = await bearerFromOAuthSession();
         if (!token) {
-          setError("No se completó el inicio de sesión con Google. Vuelve a intentar.");
+          setError(oauthIncomplete);
           return;
         }
         await saveToken(token);
@@ -32,15 +36,15 @@ export default function OAuthCallback() {
     <View style={styles.wrap}>
       {error ? (
         <>
-          <Text style={styles.error}>{error}</Text>
-          <Text style={styles.link} onPress={() => router.replace("/")}>
+          <EmptyPanda sad bare title={error} />
+          <Text style={styles.link} onPress={() => router.replace("/")} accessibilityRole="link">
             Volver al inicio
           </Text>
         </>
       ) : (
         <>
           <ActivityIndicator size="large" />
-          <Text style={styles.hint}>Completando acceso con Google…</Text>
+          <Text style={styles.hint}>Completando tu acceso…</Text>
         </>
       )}
     </View>
@@ -50,6 +54,5 @@ export default function OAuthCallback() {
 const styles = StyleSheet.create({
   wrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
   hint: { fontSize: 15, color: "#4a4a4a" },
-  error: { fontSize: 15, color: "#b7000c", textAlign: "center" },
-  link: { fontSize: 15, color: "#006ee7", fontWeight: "600" },
+  link: { fontSize: 15, color: "#006ee7", fontWeight: "600", marginTop: 8 },
 });
