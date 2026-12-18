@@ -4,27 +4,34 @@ import { apiUrl } from "./api";
 
 WebBrowser.maybeCompleteAuthSession();
 
-export type AuthProviders = { google: boolean };
+export type SocialProvider = "google" | "microsoft";
+
+export type AuthProviders = { google: boolean; microsoft: boolean };
+
+const noProviders: AuthProviders = { google: false, microsoft: false };
 
 export async function loadAuthProviders(): Promise<AuthProviders> {
   const base = apiUrl();
-  if (!base) return { google: false };
+  if (!base) return noProviders;
   try {
     const response = await fetch(`${base}/v1/auth/providers`);
-    if (!response.ok) return { google: false };
-    return (await response.json()) as AuthProviders;
+    if (!response.ok) return noProviders;
+    const data = (await response.json()) as Partial<AuthProviders>;
+    return {
+      google: Boolean(data.google),
+      microsoft: Boolean(data.microsoft),
+    };
   } catch {
-    return { google: false };
+    return noProviders;
   }
 }
 
-export function googleWebClientId(): string {
-  return (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "").trim();
-}
-
-export async function beginGoogleSignInWeb(callbackPath = "/oauth-callback"): Promise<void> {
+export async function beginSocialSignInWeb(
+  provider: SocialProvider,
+  callbackPath = "/oauth-callback",
+): Promise<void> {
   if (Platform.OS !== "web" || typeof window === "undefined") {
-    throw new Error("El flujo web de Google solo está disponible en el navegador.");
+    throw new Error("El inicio social web solo está disponible en el navegador.");
   }
   const base = apiUrl();
   if (!base) throw new Error("API no configurada");
@@ -32,12 +39,20 @@ export async function beginGoogleSignInWeb(callbackPath = "/oauth-callback"): Pr
   const response = await fetch(`${base}/api/auth/sign-in/social`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: base },
-    body: JSON.stringify({ provider: "google", callbackURL }),
+    body: JSON.stringify({ provider, callbackURL }),
   });
-  if (!response.ok) throw new Error("Google no está disponible en este servidor.");
+  if (!response.ok) throw new Error("Este inicio de sesión no está disponible en el servidor.");
   const data = (await response.json()) as { url?: string };
-  if (!data.url) throw new Error("No se pudo iniciar Google");
+  if (!data.url) throw new Error("No se pudo iniciar el inicio de sesión");
   window.location.assign(data.url);
+}
+
+export function googleWebClientId(): string {
+  return (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "").trim();
+}
+
+export async function beginGoogleSignInWeb(callbackPath = "/oauth-callback"): Promise<void> {
+  return beginSocialSignInWeb("google", callbackPath);
 }
 
 export async function signInWithGoogleIdToken(idToken: string): Promise<string> {

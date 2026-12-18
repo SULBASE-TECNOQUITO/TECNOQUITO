@@ -18,6 +18,7 @@ import { homeFor, isAuthError, loadMe, loadSession, signIn } from "../src/api";
 import { clearToken, readToken, rememberProfile, saveToken } from "../src/session";
 import { BrandBoot, markBrandBootShown } from "../src/brand-boot";
 import { GoogleSignInButton } from "../src/google-sign-in-button";
+import { MicrosoftSignInButton } from "../src/microsoft-sign-in-button";
 
 const RED = "#e60012";
 const RED_DEEP = "#b7000c";
@@ -281,6 +282,7 @@ export default function Login() {
                 onSuccess={onGoogleToken}
                 onError={(message) => setError(message)}
               />
+              <MicrosoftSignInButton disabled={busy} onError={(message) => setError(message)} />
               <Link href="/forgot-password" style={styles.link}>
                 ¿Olvidaste tu contraseña?
               </Link>

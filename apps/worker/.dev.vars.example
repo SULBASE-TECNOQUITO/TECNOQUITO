@@ -2,6 +2,9 @@ BETTER_AUTH_SECRET=cambia-esto-por-32-caracteres-minimo
 # OAuth Google (opcional). Redirect autorizado: {BETTER_AUTH_URL}/api/auth/callback/google
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+MICROSOFT_CLIENT_ID=
+MICROSOFT_CLIENT_SECRET=
+# MICROSOFT_TENANT_ID=common
 # Vacío desactiva Turnstile en local. En producción: secreto real del widget.
 TURNSTILE_SECRET=
 # Resend (opcional en local). Sin clave solo se guarda en outbox.
