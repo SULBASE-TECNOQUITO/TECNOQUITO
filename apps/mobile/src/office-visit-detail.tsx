@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  fetchMediaBlob,
   loadTicketReport,
-  mediaObjectUrl,
   type Ticket,
   type TicketEvent,
   type VisitReport,
 } from "./api";
 import { Badge, Card, Screen } from "./chrome";
 import { ensureReportPdf } from "./ensure-report-pdf";
-import { PdfViewer } from "./pdf-viewer";
-import { PhotoEvidence } from "./photo-carousel";
+import { OpenReportPdfButton } from "./open-report-pdf-button";
+import { ProtectedPhotoEvidence } from "./protected-photo-evidence";
 import { readToken } from "./session";
 import { VisitTimeline } from "./visit-timeline";
 import { TICKET_TYPE_LABEL, space, stitch, type } from "./theme";
@@ -51,16 +49,6 @@ function splitClientNotes(raw?: string | null): {
   return { body, clientDay, clientTime };
 }
 
-function parseJsonArray(raw?: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function OfficeVisitDetail({
   ticketId,
   backLabel,
@@ -73,8 +61,8 @@ export function OfficeVisitDetail({
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [report, setReport] = useState<VisitReport | null>(null);
   const [events, setEvents] = useState<TicketEvent[]>([]);
-  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [photoToken, setPhotoToken] = useState<string | null>(null);
+  const [hasPdf, setHasPdf] = useState(false);
   const [error, setError] = useState("");
   const [pdfNote, setPdfNote] = useState("");
 
@@ -83,8 +71,8 @@ export function OfficeVisitDetail({
     setTicket(null);
     setReport(null);
     setEvents([]);
-    setPhotoUrls([]);
-    setPdfUrl(null);
+    setPhotoToken(null);
+    setHasPdf(false);
     setError("");
     setPdfNote("");
 
@@ -98,24 +86,11 @@ export function OfficeVisitDetail({
         setReport(data.report);
         setEvents(data.events ?? []);
 
-        if (data.report?.photos_json) {
-          const keys = parseJsonArray(data.report.photos_json);
-          const blobs = await Promise.all(
-            keys.map(async (key) => {
-              try {
-                const blob = await fetchMediaBlob(token, key);
-                return URL.createObjectURL(blob);
-              } catch {
-                return null;
-              }
-            }),
-          );
-          if (!cancelled) setPhotoUrls(blobs.filter(Boolean) as string[]);
-        }
+        setPhotoToken(token);
 
         if (data.report?.status === "submitted") {
           let pdfKey = data.report.output_docx_key || null;
-          if (!pdfKey?.endsWith(".pdf") && Platform.OS === "web") {
+          if (!pdfKey?.endsWith(".pdf")) {
             if (!cancelled) setPdfNote("Generando PDF…");
             try {
               pdfKey = await ensureReportPdf(token, ticketId);
@@ -125,14 +100,7 @@ export function OfficeVisitDetail({
               pdfKey = null;
             }
           }
-          if (pdfKey && !cancelled) {
-            try {
-              const blob = await fetchMediaBlob(token, pdfKey);
-              if (!cancelled) setPdfUrl(URL.createObjectURL(blob));
-            } catch {
-              if (!cancelled) setPdfUrl(null);
-            }
-          }
+          if (!cancelled) setHasPdf(Boolean(pdfKey?.endsWith(".pdf")));
         }
         if (!cancelled) setError("");
       } catch (err) {
@@ -145,25 +113,8 @@ export function OfficeVisitDetail({
     };
   }, [ticketId]);
 
-  useEffect(() => {
-    return () => {
-      for (const url of photoUrls) {
-        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
-      }
-    };
-  }, [photoUrls]);
-
-  useEffect(() => {
-    return () => {
-      if (pdfUrl?.startsWith("blob:")) URL.revokeObjectURL(pdfUrl);
-    };
-  }, [pdfUrl]);
-
   const completed = ticket?.visit_status === "completed" || report?.status === "submitted";
   const clientNotes = splitClientNotes(ticket?.notes);
-  const requestPhotoUrls = parseJsonArray(ticket?.request_photo_keys_json).map((key) =>
-    mediaObjectUrl(key),
-  );
 
   return (
     <Screen>
@@ -213,17 +164,13 @@ export function OfficeVisitDetail({
         </Card>
       ) : null}
 
-      {requestPhotoUrls.length > 0 ? (
-        <PhotoEvidence urls={requestPhotoUrls} title="Fotos del Problema" />
-      ) : null}
+      <ProtectedPhotoEvidence token={photoToken} photoKeys={ticket?.request_photos_json} title="Fotos del Problema" />
 
-      <PhotoEvidence urls={photoUrls} title="Fotos de la Visita" />
+      <ProtectedPhotoEvidence token={photoToken} photoKeys={report?.photos_json} title="Fotos de la Visita" />
 
-      {pdfUrl ? (
-        <PdfViewer url={pdfUrl} fileName={`${ticket?.number || "informe"}-servicio.pdf`} />
-      ) : null}
+      {hasPdf && ticketId ? <OpenReportPdfButton key={ticketId} ticketId={ticketId} /> : null}
 
-      {!pdfUrl && ticket && !report ? (
+      {!hasPdf && ticket && !report ? (
         <Text style={styles.meta}>Visita en curso: aún no hay informe PDF.</Text>
       ) : null}
     </Screen>

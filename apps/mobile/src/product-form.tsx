@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { randomUUID } from "expo-crypto";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Image, Pressable, Text, TextInput, View, StyleSheet } from "react-native";
-import { router, useNavigation } from "expo-router";
+import { router, usePreventRemove } from "expo-router";
 import {
   loadCatalogLookup,
   mediaObjectUrl,
@@ -13,7 +14,7 @@ import { LookupField } from "./lookup-field";
 import { Icon, OutlineButton, PrimaryButton } from "./chrome";
 import { flattenImageToWhite } from "./image-white-bg";
 import { askDiscard, setLeaveGuard } from "./leave-guard";
-import { pickImageFile } from "./pick-media";
+import { pickPhoto, releasePhotoPreview } from "./pick-media";
 import { readToken } from "./session";
 import { stitch, type } from "./theme";
 
@@ -34,8 +35,6 @@ type Snapshot = {
   unitCost: string;
   salePrice: string;
   listPrice: string;
-  stockQty: string;
-  inStock: boolean;
   imageKey: string | null;
   rating: string;
   soldLastMonth: string;
@@ -53,8 +52,6 @@ function defaultsFrom(initial?: CatalogProduct | null): Snapshot {
     unitCost: initial?.unit_cost != null ? String(initial.unit_cost) : "",
     salePrice: initial?.sale_price != null ? String(initial.sale_price) : "",
     listPrice: initial?.list_price != null ? String(initial.list_price) : "",
-    stockQty: initial?.stock_qty != null ? String(initial.stock_qty) : "",
-    inStock: initial ? initial.in_stock === 1 : true,
     imageKey: initial?.image_key ?? null,
     rating: initial?.rating != null ? String(initial.rating) : "4.5",
     soldLastMonth: initial?.sold_last_month != null ? String(initial.sold_last_month) : "25",
@@ -62,13 +59,12 @@ function defaultsFrom(initial?: CatalogProduct | null): Snapshot {
 }
 
 export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
-  const navigation = useNavigation();
-  const allowLeave = useRef(false);
+  const [leaveAllowed, setLeaveAllowed] = useState(false);
   const [categories, setCategories] = useState<CatalogLookup[]>([]);
   const [brands, setBrands] = useState<CatalogLookup[]>([]);
   const [series, setSeries] = useState<CatalogLookup[]>([]);
   const [formats, setFormats] = useState<CatalogLookup[]>([]);
-  const [draftId] = useState(() => initial?.id ?? crypto.randomUUID());
+  const [draftId] = useState(() => initial?.id ?? randomUUID());
   const [baseline, setBaseline] = useState<Snapshot>(() => defaultsFrom(initial));
   const [sku, setSku] = useState(baseline.sku);
   const [name, setName] = useState(baseline.name);
@@ -80,8 +76,6 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
   const [unitCost, setUnitCost] = useState(baseline.unitCost);
   const [salePrice, setSalePrice] = useState(baseline.salePrice);
   const [listPrice, setListPrice] = useState(baseline.listPrice);
-  const [stockQty, setStockQty] = useState(baseline.stockQty);
-  const [inStock, setInStock] = useState(baseline.inStock);
   const [imageKey, setImageKey] = useState<string | null>(baseline.imageKey);
   const [rating, setRating] = useState(baseline.rating);
   const [soldLastMonth, setSoldLastMonth] = useState(baseline.soldLastMonth);
@@ -92,6 +86,12 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
 
   const isPrinter = categoryId === "impresoras";
   const previewUri = localPreview || (imageKey ? mediaObjectUrl(imageKey) : null);
+
+  useEffect(() => {
+    return () => {
+      releasePhotoPreview(localPreview);
+    };
+  }, [localPreview]);
 
   const current = useMemo<Snapshot>(
     () => ({
@@ -105,8 +105,6 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
       unitCost,
       salePrice,
       listPrice,
-      stockQty,
-      inStock,
       imageKey,
       rating,
       soldLastMonth,
@@ -122,8 +120,6 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
       unitCost,
       salePrice,
       listPrice,
-      stockQty,
-      inStock,
       imageKey,
       rating,
       soldLastMonth,
@@ -165,66 +161,62 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
     setUnitCost(next.unitCost);
     setSalePrice(next.salePrice);
     setListPrice(next.listPrice);
-    setStockQty(next.stockQty);
-    setInStock(next.inStock);
     setImageKey(next.imageKey);
     setRating(next.rating);
     setSoldLastMonth(next.soldLastMonth);
     setLocalPreview(null);
   }, [initial]);
 
+  const disablePrevention = usePreventRemove(dirty && !leaveAllowed, ({ repeat }) => {
+    void askDiscard().then((ok) => {
+      if (!ok) return;
+      setLeaveAllowed(true);
+      repeat();
+    });
+  });
+
   const canLeave = useCallback(async () => {
-    if (allowLeave.current || !dirty) return true;
+    if (leaveAllowed || !dirty) return true;
     return askDiscard();
-  }, [dirty]);
+  }, [dirty, leaveAllowed]);
 
   useEffect(() => {
     setLeaveGuard(async () => {
       const ok = await canLeave();
       if (!ok) return false;
-      allowLeave.current = true;
+      setLeaveAllowed(true);
+      disablePrevention();
       router.replace("/office/catalogo");
       return true;
     });
     return () => setLeaveGuard(null);
-  }, [canLeave]);
-
-  useEffect(() => {
-    const unsub = navigation.addListener("beforeRemove", (event) => {
-      if (allowLeave.current || !dirty) return;
-      event.preventDefault();
-      void askDiscard().then((ok) => {
-        if (!ok) return;
-        allowLeave.current = true;
-        navigation.dispatch(event.data.action);
-      });
-    });
-    return unsub;
-  }, [navigation, dirty]);
+  }, [canLeave, disablePrevention]);
 
   async function goCatalog() {
     const ok = await canLeave();
     if (!ok) return;
-    allowLeave.current = true;
-    router.replace("/office/catalogo");
+    setLeaveAllowed(true);
+    disablePrevention();
+    router.replace("/office/catalogo/productos");
   }
 
   async function changeImage() {
-    const file = await pickImageFile();
-    if (!file) return;
-    const token = await readToken();
-    if (!token) {
-      setError("Sesión no válida");
-      return;
-    }
     setUploading(true);
     setError("");
     try {
-      const flat = await flattenImageToWhite(file);
-      const preview = URL.createObjectURL(flat.blob);
-      setLocalPreview(preview);
-      const key = await uploadCatalogImage(token, initial?.id ?? draftId, flat.blob, flat.contentType);
-      setImageKey(key);
+      const photo = await pickPhoto();
+      if (!photo) return;
+      const token = await readToken();
+      if (!token) throw new Error("Sesión no válida");
+      const productId = initial?.id ?? draftId;
+      if (photo.uri !== undefined) {
+        setImageKey(await uploadCatalogImage(token, productId, photo.file, photo.contentType));
+        setLocalPreview(photo.uri);
+      } else {
+        const flat = await flattenImageToWhite(photo.file);
+        setImageKey(await uploadCatalogImage(token, productId, flat.blob, flat.contentType));
+        setLocalPreview(URL.createObjectURL(flat.blob));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo subir la imagen");
     } finally {
@@ -271,10 +263,6 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
       setError("El formato máximo es obligatorio para impresoras.");
       return;
     }
-    if (inStock && (!Number.isInteger(Number(stockQty)) || Number(stockQty) < 0)) {
-      setError("Indica el stock actual.");
-      return;
-    }
     const ratingValue = Number(String(rating).replace(",", "."));
     if (!Number.isFinite(ratingValue) || ratingValue < 0 || ratingValue > 5) {
       setError("La calificación debe estar entre 0 y 5.");
@@ -289,7 +277,8 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
     setBusy(true);
     setError("");
     try {
-      allowLeave.current = true;
+      setLeaveAllowed(true);
+      disablePrevention();
       await onSubmit({
         sku: sku.trim(),
         name: name.trim(),
@@ -301,14 +290,12 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
         unitCost: unitCost.trim() ? Number(String(unitCost).replace(",", ".")) : null,
         salePrice: price,
         listPrice: listed,
-        stockQty: inStock ? Number(stockQty) : null,
-        inStock,
         imageKey,
         rating: Math.round(ratingValue * 10) / 10,
         soldLastMonth: soldValue,
       });
     } catch (err) {
-      allowLeave.current = false;
+      setLeaveAllowed(false);
       setError(err instanceof Error ? err.message : "No se pudo guardar");
     } finally {
       setBusy(false);
@@ -426,29 +413,16 @@ export function ProductForm({ initial, submitLabel, onSubmit }: Props) {
           placeholder="25"
           keyboardType="number-pad"
         />
-        <Text style={styles.label}>Disponibilidad *</Text>
-        <View style={styles.chips}>
-          <Pressable onPress={() => setInStock(true)} style={[styles.chip, inStock && styles.chipOn]}>
-            <Text style={[styles.chipText, inStock && styles.chipTextOn]}>Con stock</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setInStock(false);
-              setStockQty("");
-            }}
-            style={[styles.chip, !inStock && styles.chipOn]}
-          >
-            <Text style={[styles.chipText, !inStock && styles.chipTextOn]}>Sin stock</Text>
-          </Pressable>
+        <View style={{ gap: 6 }}>
+          <Text style={styles.label}>Stock actual</Text>
+          <Text style={styles.stockValue}>{initial?.stock_qty ?? 0}</Text>
+          <Text style={styles.label}>Las existencias se actualizan desde Inventario.</Text>
         </View>
-        {inStock ? (
-          <Field label="Stock actual *" value={stockQty} onChangeText={setStockQty} placeholder="0" keyboardType="number-pad" />
-        ) : null}
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <PrimaryButton title={busy ? "Guardando…" : submitLabel} onPress={() => void save()} disabled={busy || uploading} />
-      <OutlineButton title="Volver al catálogo" onPress={() => void goCatalog()} />
+      <OutlineButton title="Volver a inventario" onPress={() => void goCatalog()} />
     </View>
   );
 }
@@ -509,23 +483,12 @@ const styles = StyleSheet.create({
   imageEmpty: { alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 8 },
   imageHint: { ...type.labelSm, color: stitch.secondary, textAlign: "center", letterSpacing: 0 },
   imageBusy: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(26,28,28,0.45)",
     alignItems: "center",
     justifyContent: "center",
   },
   imageBusyText: { color: "#fff", fontWeight: "700", fontSize: 12 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    borderWidth: 1,
-    borderColor: stitch.surfaceContainerHigh,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: "#fff",
-  },
-  chipOn: { borderColor: stitch.primaryContainer, backgroundColor: stitch.primaryContainer },
-  chipText: { color: stitch.onSurface, fontWeight: "600", fontSize: 13 },
-  chipTextOn: { color: "#fff" },
+  stockValue: { color: stitch.onSurface, fontWeight: "600", fontSize: 16 },
   error: { color: stitch.primary, fontWeight: "600", textAlign: "center" },
 });

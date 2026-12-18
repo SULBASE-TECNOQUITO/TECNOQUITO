@@ -1,30 +1,18 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  fetchMediaBlob,
   loadTicketReport,
   type Ticket,
   type TicketEvent,
   type VisitReport,
 } from "../../../../../src/api";
 import { Badge, Screen } from "../../../../../src/chrome";
-import { ensureReportPdf } from "../../../../../src/ensure-report-pdf";
-import { PdfViewer } from "../../../../../src/pdf-viewer";
-import { PhotoEvidence } from "../../../../../src/photo-carousel";
+import { OpenReportPdfButton } from "../../../../../src/open-report-pdf-button";
+import { ProtectedPhotoEvidence } from "../../../../../src/protected-photo-evidence";
 import { readToken } from "../../../../../src/session";
 import { VisitTimeline } from "../../../../../src/visit-timeline";
 import { TICKET_TYPE_LABEL, stitch, type } from "../../../../../src/theme";
-
-function parseJsonArray(raw?: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
-  } catch {
-    return [];
-  }
-}
 
 function goBack(equipmentId: string) {
   if (router.canGoBack()) router.back();
@@ -39,12 +27,14 @@ export default function ClientEquipoVisitaDetalle() {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [report, setReport] = useState<VisitReport | null>(null);
   const [events, setEvents] = useState<TicketEvent[]>([]);
-  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [photoToken, setPhotoToken] = useState<string | null>(null);
+  const [hasPdf, setHasPdf] = useState(false);
   const [error, setError] = useState("");
   const [pdfNote, setPdfNote] = useState("");
 
   useEffect(() => {
+    setPhotoToken(null);
+    setHasPdf(false);
     void (async () => {
       const token = await readToken();
       if (!token || !ticketId) return;
@@ -54,41 +44,12 @@ export default function ClientEquipoVisitaDetalle() {
         setReport(data.report);
         setEvents(data.events ?? []);
 
-        if (data.report?.photos_json) {
-          const keys = parseJsonArray(data.report.photos_json);
-          const blobs = await Promise.all(
-            keys.map(async (key) => {
-              try {
-                const blob = await fetchMediaBlob(token, key);
-                return URL.createObjectURL(blob);
-              } catch {
-                return null;
-              }
-            }),
-          );
-          setPhotoUrls(blobs.filter(Boolean) as string[]);
-        }
+        setPhotoToken(token);
 
         if (data.report?.status === "submitted") {
-          let pdfKey = data.report.output_docx_key || null;
-          if (!pdfKey?.endsWith(".pdf") && Platform.OS === "web") {
-            setPdfNote("Generando PDF…");
-            try {
-              pdfKey = await ensureReportPdf(token, ticketId);
-              setPdfNote("");
-            } catch {
-              setPdfNote("No se pudo generar el PDF");
-              pdfKey = null;
-            }
-          }
-          if (pdfKey) {
-            try {
-              const blob = await fetchMediaBlob(token, pdfKey);
-              setPdfUrl(URL.createObjectURL(blob));
-            } catch {
-              setPdfUrl(null);
-            }
-          }
+          const hasReportPdf = Boolean(data.report.output_docx_key?.endsWith(".pdf"));
+          setHasPdf(hasReportPdf);
+          setPdfNote(hasReportPdf ? "" : "El PDF de este informe está pendiente de generación.");
         }
         setError("");
       } catch (err) {
@@ -96,20 +57,6 @@ export default function ClientEquipoVisitaDetalle() {
       }
     })();
   }, [ticketId]);
-
-  useEffect(() => {
-    return () => {
-      for (const url of photoUrls) {
-        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
-      }
-    };
-  }, [photoUrls]);
-
-  useEffect(() => {
-    return () => {
-      if (pdfUrl?.startsWith("blob:")) URL.revokeObjectURL(pdfUrl);
-    };
-  }, [pdfUrl]);
 
   const completed = ticket?.visit_status === "completed" || report?.status === "submitted";
 
@@ -131,13 +78,11 @@ export default function ClientEquipoVisitaDetalle() {
       {pdfNote ? <Text style={styles.meta}>{pdfNote}</Text> : null}
 
       <VisitTimeline events={events} />
-      <PhotoEvidence urls={photoUrls} />
+      <ProtectedPhotoEvidence token={photoToken} photoKeys={report?.photos_json} />
 
-      {pdfUrl ? (
-        <PdfViewer url={pdfUrl} fileName={`${ticket?.number || "informe"}-servicio.pdf`} />
-      ) : null}
+      {hasPdf && ticketId ? <OpenReportPdfButton key={ticketId} ticketId={ticketId} /> : null}
 
-      {!pdfUrl && ticket && !report ? (
+      {!hasPdf && ticket && !report ? (
         <Text style={styles.meta}>Visita en curso: aún no hay informe PDF.</Text>
       ) : null}
     </Screen>

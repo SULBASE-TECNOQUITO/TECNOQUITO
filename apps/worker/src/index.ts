@@ -1,3 +1,4 @@
+import { handleAdmin } from "./admin";
 import { createAuth } from "./auth";
 import { handleBusiness } from "./business";
 import { handleMcp } from "./mcp";
@@ -13,6 +14,7 @@ import {
   updateMe,
   updateTerms,
 } from "./users";
+import { localCorsPreflight, maybeLocalCors } from "./local-cors";
 
 function log(fields: Record<string, string | number | boolean>) {
   console.log(JSON.stringify(fields));
@@ -36,8 +38,7 @@ async function health(env: Env, requestId: string): Promise<Response> {
   }
 }
 
-export default {
-  async fetch(request, env, ctx): Promise<Response> {
+async function handleRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const requestId = crypto.randomUUID();
 
@@ -118,6 +119,12 @@ export default {
       return response;
     }
 
+    const admin = await handleAdmin(request, env);
+    if (admin) {
+      log({ requestId, route: url.pathname, status: admin.status });
+      return admin;
+    }
+
     const business = await handleBusiness(request, env);
     if (business) {
       log({ requestId, route: url.pathname, status: business.status });
@@ -132,5 +139,13 @@ export default {
     const asset = await env.ASSETS.fetch(request);
     log({ requestId, route: url.pathname, status: asset.status });
     return asset;
+}
+
+export default {
+  async fetch(request, env, ctx): Promise<Response> {
+    const preflight = localCorsPreflight(request, env);
+    if (preflight) return preflight;
+    const response = await handleRequest(request, env, ctx);
+    return maybeLocalCors(request, env, response);
   },
 } satisfies ExportedHandler<Env>;

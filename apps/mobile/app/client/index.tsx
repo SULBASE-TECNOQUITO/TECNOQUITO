@@ -9,34 +9,10 @@ import {
   type Ticket,
 } from "../../src/api";
 import { hasListPrice, moneyLabel } from "../../src/catalog";
-import {
-  Badge,
-  Card,
-  Icon,
-  Screen,
-  SectionHeader,
-  TicketCard,
-  statusLabel,
-  ticketStatus,
-} from "../../src/chrome";
-import { ClientRequestProgress } from "../../src/client-request-progress";
+import { Icon, Screen, SectionHeader, TicketCard, ticketStatus } from "../../src/chrome";
 import { useClientBoot } from "../../src/client-boot";
 import { readToken } from "../../src/session";
 import { cardShadow, radius, stitch, type } from "../../src/theme";
-
-function ticketEquipmentImage(ticket: Ticket): string | null {
-  const raw = ticket.equipment_image_keys_json;
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed) && typeof parsed[0] === "string" && parsed[0].trim()) {
-      return parsed[0].trim();
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
 
 function isOpen(ticket: Ticket) {
   const status = ticketStatus(ticket);
@@ -158,7 +134,11 @@ export default function ClientHome() {
   );
 
   const live = useMemo(() => tickets.find(isLive) ?? null, [tickets]);
-  const openTickets = useMemo(() => tickets.filter(isOpen).slice(0, 5), [tickets]);
+  const openTickets = useMemo(() => {
+    const open = tickets.filter(isOpen);
+    const withoutLive = live ? open.filter((t) => t.id !== live.id) : open;
+    return withoutLive.slice(0, 5);
+  }, [tickets, live]);
   const adProducts = useMemo(() => {
     const withImage = products.filter((p) => p.image_key);
     const pool = withImage.length >= 4 ? withImage : products;
@@ -206,47 +186,15 @@ export default function ClientHome() {
         {openTickets.length === 0 ? (
           <SinSolicitudes />
         ) : (
-          openTickets.map((ticket) => {
-            const imageKey = ticketEquipmentImage(ticket);
-            return (
-              <Pressable
-                key={ticket.id}
-                onPress={() => router.push(`/client/ticket/${ticket.id}`)}
-                style={({ pressed }) => pressed && { opacity: 0.92 }}
-              >
-                <Card style={styles.requestCard}>
-                  <View style={styles.requestHead}>
-                    <View style={[styles.requestPhoto, imageKey ? styles.requestPhotoWhite : null]}>
-                      {imageKey ? (
-                        <Image
-                          source={{ uri: mediaObjectUrl(imageKey) }}
-                          style={styles.requestPhotoImage}
-                          resizeMode="contain"
-                        />
-                      ) : (
-                        <Icon name="print" size={28} color="#fff" />
-                      )}
-                    </View>
-                    <View style={styles.requestBody}>
-                      <View style={styles.requestTop}>
-                        <Text style={styles.requestNo}>{ticket.number}</Text>
-                        <Badge text={statusLabel(ticket)} tone={isLive(ticket) ? "warn" : "neutral"} />
-                      </View>
-                      <Text style={styles.requestTitle} numberOfLines={2}>
-                        {ticket.equipment_name || "Equipo"} · {ticket.location_label || "Sede"}
-                      </Text>
-                      {ticket.equipment_serial ? (
-                        <Text style={styles.requestSerial} numberOfLines={1}>
-                          N/S {ticket.equipment_serial}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                  <ClientRequestProgress ticket={ticket} />
-                </Card>
-              </Pressable>
-            );
-          })
+          openTickets.map((ticket) => (
+            <TicketCard
+              key={ticket.id}
+              ticket={ticket}
+              showTechnician={false}
+              showProgress={false}
+              onPress={() => router.push(`/client/ticket/${ticket.id}`)}
+            />
+          ))
         )}
       </Screen>
       <Pressable
@@ -358,26 +306,4 @@ const styles = StyleSheet.create({
   teki: { width: 168, height: 168 },
   emptyTitle: { ...type.headlineMd, color: stitch.onSurface, textAlign: "center" },
   emptySub: { ...type.bodyMd, color: stitch.secondary, textAlign: "center", fontSize: 14 },
-  requestCard: { gap: 10 },
-  requestHead: { flexDirection: "row", gap: 12, alignItems: "center" },
-  requestPhoto: {
-    width: 72,
-    height: 72,
-    borderRadius: radius.sm,
-    backgroundColor: stitch.primaryContainer,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  requestPhotoWhite: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#f0f0f0",
-  },
-  requestPhotoImage: { width: "100%", height: "100%" },
-  requestBody: { flex: 1, minWidth: 0, gap: 4 },
-  requestTop: { flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" },
-  requestNo: { ...type.labelMd, color: stitch.secondary },
-  requestTitle: { ...type.bodyMd, color: stitch.onSurface, fontWeight: "600" },
-  requestSerial: { fontSize: 12, color: stitch.secondary, fontWeight: "600" },
 });

@@ -1,4 +1,5 @@
 import { jsPDF } from "jspdf";
+import { fromByteArray } from "base64-js";
 import { SERVICE_CHECKLIST } from "./service-sheet";
 import type { Ticket, VisitReport } from "./api";
 
@@ -41,13 +42,8 @@ async function toDataUrl(url: string | null | undefined): Promise<string | null>
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
-    const blob = await res.blob();
-    return await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return `data:${res.headers.get("content-type") ?? "image/png"};base64,${fromByteArray(bytes)}`;
   } catch {
     return null;
   }
@@ -78,7 +74,7 @@ export async function buildServiceSheetPdf(input: {
   logoUrl?: string | null;
   techSignatureUrl?: string | null;
   clientSignatureUrl?: string | null;
-}): Promise<Blob> {
+}): Promise<ArrayBuffer> {
   const [logoDataUrl, techSig, clientSig] = await Promise.all([
     toDataUrl(input.logoUrl || "/logo-tecnoquito.png"),
     toDataUrl(input.techSignatureUrl),
@@ -295,5 +291,5 @@ export async function buildServiceSheetPdf(input: {
   doc.setFontSize(9);
   doc.text(payment, payX + payW / 2, y + 9, { align: "center" });
 
-  return doc.output("blob");
+  return doc.output("arraybuffer");
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Image,
   Pressable,
@@ -53,8 +53,9 @@ export const tabIcons = {
   catalogo: "inventory-2",
 } as const satisfies Record<string, IconName>;
 
-export function stitchTabOptions() {
-  return {
+export function useStitchTabOptions() {
+  const { bottom } = useSafeAreaInsets();
+  return useMemo(() => ({
     headerShown: false as const,
     tabBarActiveTintColor: stitch.primary,
     tabBarInactiveTintColor: stitch.secondary,
@@ -62,14 +63,14 @@ export function stitchTabOptions() {
       backgroundColor: stitch.surface,
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
-      height: 72,
+      height: 72 + bottom,
       paddingTop: 4,
       borderTopWidth: 0,
       ...tabBarShadow,
     },
     tabBarLabelStyle: { fontSize: 11, fontWeight: "600" as const },
     tabBarButton: (props: PressableProps & { children?: ReactNode }) => <StitchTabBarButton {...props} />,
-  };
+  }), [bottom]);
 }
 
 export function StitchTabBarButton({
@@ -243,10 +244,21 @@ export function statusLabel(ticket: Ticket): string {
   return VISIT_STATUS_LABEL[status] ?? TICKET_TYPE_LABEL[ticket.type] ?? status;
 }
 
-export function TicketCard({ ticket, onPress }: { ticket: Ticket; onPress?: () => void }) {
+export function TicketCard({
+  ticket,
+  onPress,
+  showTechnician = true,
+  showProgress = true,
+}: {
+  ticket: Ticket;
+  onPress?: () => void;
+  showTechnician?: boolean;
+  showProgress?: boolean;
+}) {
   const status = ticketStatus(ticket);
   const progress = ticket.type === "supplies" ? supplyProgress(status) : visitProgress(status);
   const bar = status === "en_route" ? stitch.tertiaryContainer : stitch.primaryContainer;
+  const showFooter = showTechnician || showProgress;
   return (
     <Pressable onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.92 }}>
       <Card>
@@ -274,23 +286,29 @@ export function TicketCard({ ticket, onPress }: { ticket: Ticket; onPress?: () =
             <Text style={styles.meta}>{formatDate(ticket.created_at)}</Text>
           </View>
         ) : null}
-        <View style={styles.ticketFooter}>
-          <View style={styles.tech}>
-            <View style={styles.avatar}>
-              <Icon name="person" size={20} color={stitch.secondary} />
-            </View>
-            <View>
-              <Text style={styles.techName}>{ticket.technician_name || "Por asignar"}</Text>
-              <Text style={styles.techRole}>Técnico asignado</Text>
-            </View>
+        {showFooter ? (
+          <View style={styles.ticketFooter}>
+            {showTechnician ? (
+              <View style={styles.tech}>
+                <View style={styles.avatar}>
+                  <Icon name="person" size={20} color={stitch.secondary} />
+                </View>
+                <View>
+                  <Text style={styles.techName}>{ticket.technician_name || "Por asignar"}</Text>
+                  <Text style={styles.techRole}>Técnico asignado</Text>
+                </View>
+              </View>
+            ) : null}
+            {showProgress ? (
+              <View style={styles.progressWrap}>
+                <Text style={styles.progressLabel}>{statusLabel(ticket)}</Text>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: bar }]} />
+                </View>
+              </View>
+            ) : null}
           </View>
-          <View style={styles.progressWrap}>
-            <Text style={styles.progressLabel}>{statusLabel(ticket)}</Text>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: bar }]} />
-            </View>
-          </View>
-        </View>
+        ) : null}
       </Card>
     </Pressable>
   );

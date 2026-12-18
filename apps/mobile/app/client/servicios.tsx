@@ -24,7 +24,7 @@ import {
   type EquipmentActiveTicket,
   type Row,
 } from "../../src/api";
-import { pickImages } from "../../src/pick-media";
+import { pickPhotos, photoPreviewUri, releasePhotoPreview, type PickedPhoto } from "../../src/pick-media";
 import {
   Badge,
   Card,
@@ -33,18 +33,18 @@ import {
   OutlineButton,
   PrimaryButton,
   Screen,
-  stitchTabOptions,
+  useStitchTabOptions,
 } from "../../src/chrome";
 import { LocationMapPicker } from "../../src/location-map-picker";
 import { formatE164, parseStoredPhone } from "../../src/phone-countries";
 import { SelectMenu } from "../../src/select-menu";
 import { readToken } from "../../src/session";
-import { SlideToConfirm } from "../../src/slide-to-confirm";
+import { ConfirmActionButton } from "../../src/confirm-action-button";
 import { cardShadow, radius, space, stitch, type } from "../../src/theme";
 
 type Step = "sede" | "equipo" | "form" | "resumen" | "exito";
 type ServiceKind = "corrective" | "supplies";
-type LocalPhoto = { id: string; file: File; preview: string };
+type LocalPhoto = PickedPhoto & { id: string; preview: string };
 
 const WORK_HOURS = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
 const SUCCESS = "#9fd6a1";
@@ -177,6 +177,7 @@ function confirmCancelPedido(): Promise<boolean> {
 export default function Servicios() {
   const params = useLocalSearchParams<{ equipmentId?: string; locationId?: string }>();
   const navigation = useNavigation();
+  const { tabBarStyle: defaultTabBar } = useStitchTabOptions();
   const [step, setStep] = useState<Step>("sede");
   const [locations, setLocations] = useState<Row[]>([]);
   const [equipment, setEquipment] = useState<Row[]>([]);
@@ -235,7 +236,6 @@ export default function Servicios() {
   }, [step, stepOpacity, stepSlide]);
 
   function setTabBarHidden(hidden: boolean) {
-    const defaultTabBar = stitchTabOptions().tabBarStyle;
     const hiddenStyle = {
       display: "none" as const,
       height: 0,
@@ -371,7 +371,7 @@ export default function Servicios() {
     const success = step === "exito" && Boolean(created);
     setTabBarHidden(success);
     return () => setTabBarHidden(false);
-  }, [step, created, navigation]);
+  }, [step, created, navigation, defaultTabBar]);
 
   useEffect(() => {
     if (step !== "exito" || !created) return;
@@ -428,7 +428,7 @@ export default function Servicios() {
     setImmediateShip(false);
     setPreferredDate(todayLocal());
     setPreferredTime("");
-    photos.forEach((photo) => URL.revokeObjectURL(photo.preview));
+    photos.forEach((photo) => releasePhotoPreview(photo.preview));
     setPhotos([]);
     setCreated(null);
     setError("");
@@ -438,22 +438,26 @@ export default function Servicios() {
   async function addPhotos() {
     const remaining = 6 - photos.length;
     if (remaining <= 0) return;
-    const files = await pickImages(remaining);
-    setPhotos((current) => [
-      ...current,
-      ...files.map((file) => ({
-        id: `${Date.now()}-${file.name}`,
-        file,
-        preview: URL.createObjectURL(file),
-      })),
-    ]);
+    setError("");
+    try {
+      const selected = await pickPhotos(remaining);
+      const batch = Date.now();
+      const additions = selected.map((photo, index) => ({
+        ...photo,
+        id: `${batch}-${index}`,
+        preview: photoPreviewUri(photo),
+      }));
+      setPhotos((current) => [...current, ...additions].slice(0, 6));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron seleccionar las fotos");
+    }
   }
 
   function removePhoto(id: string) {
     setPhotos((current) => {
       const next = current.filter((photo) => photo.id !== id);
       const removed = current.find((photo) => photo.id === id);
-      if (removed) URL.revokeObjectURL(removed.preview);
+      releasePhotoPreview(removed?.preview);
       return next;
     });
   }
@@ -528,7 +532,7 @@ export default function Servicios() {
                 token,
                 createdTicket.id,
                 photo.file,
-                photo.file.type || "image/jpeg",
+                photo.contentType,
               ),
             ),
           );
@@ -789,6 +793,12 @@ export default function Servicios() {
             </Card>
           </Pressable>
 
+          {kind === "corrective" && typeof selectedLocation?.service_price_cents === "number" ? (
+            <Text style={styles.optionSub}>
+              Precio de referencia de la visita: {new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD" })
+                .format(selectedLocation.service_price_cents / 100)}
+            </Text>
+          ) : null}
           <Text style={styles.label}>¿Qué necesitas?</Text>
           <TextInput
             style={[styles.input, styles.multiline]}
@@ -979,10 +989,15 @@ export default function Servicios() {
           </Card>
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
-          <SlideToConfirm
-            key={busy ? "enviando" : "enviar"}
-            label={busy ? "Enviando…" : "Desliza para enviar solicitud"}
+          <ConfirmActionButton
+            title="Enviar solicitud"
+            busyTitle="Enviando…"
+            busy={busy}
             disabled={busy}
+            confirm={{
+              title: "¿Enviar solicitud?",
+              message: "Tecnoquito recibirá tu pedido con la sede, equipo y horario elegidos.",
+            }}
             onConfirm={() => void submit()}
           />
         </>

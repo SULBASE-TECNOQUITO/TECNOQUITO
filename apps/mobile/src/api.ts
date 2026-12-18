@@ -1,5 +1,10 @@
 export const apiUrl = () => (process.env.EXPO_PUBLIC_API_URL || "").replace(/\/$/, "");
 
+async function mediaUuid(): Promise<string> {
+  const { randomUUID } = await import("expo-crypto");
+  return randomUUID();
+}
+
 export function authHeaders(token: string | null, json = false): HeadersInit {
   const headers: Record<string, string> = {};
   if (json) headers["content-type"] = "application/json";
@@ -222,6 +227,8 @@ export type Ticket = {
   location_access_contact_title?: string | null;
   contact_name?: string | null;
   equipment_serial?: string | null;
+  equipment_verification_required?: number;
+  equipment_verified_at?: string | null;
   equipment_image_keys_json?: string | null;
   /** Fotos que el cliente subió al crear el requerimiento. */
   request_photos_json?: string | null;
@@ -231,6 +238,17 @@ export type Ticket = {
 
 export function loadTickets(token: string): Promise<{ tickets: Ticket[] }> {
   return api("/v1/tickets", token);
+}
+
+export type EquipmentVerification = {
+  status: "verified" | "correction" | "review" | "reported";
+  equipmentName?: string;
+};
+
+export function verifyVisitEquipment(token: string, id: string, serial: string, action: "check" | "confirm" | "report", reason?: string) {
+  return api<EquipmentVerification>(`/v1/tickets/${encodeURIComponent(id)}/verify-equipment`, token, {
+    method: "POST", body: JSON.stringify({ serial, action, reason }),
+  });
 }
 
 export type AppNotification = {
@@ -314,6 +332,8 @@ export type CompanyEquipment = {
   location_label?: string | null;
   model_id: string;
   serial: string;
+  /** 1 si el equipo viene de asignación de inventario (alquiler/compra Tecnoquito). */
+  inventory_managed?: number;
   status: string;
   contract_preventive: number;
   next_preventive_at?: string | null;
@@ -417,8 +437,111 @@ export function updateCompany(token: string, companyId: string, body: UpdateComp
   });
 }
 
+export type AdminAccessListItem = {
+  id: string;
+  name: string;
+  ruc: string | null;
+  company_type: string | null;
+  contact_user_id: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  email_verified: number | null;
+  contact_active: number | null;
+};
+
+export function loadAdminAccessList(token: string, q = ""): Promise<{ items: AdminAccessListItem[] }> {
+  const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  return api(`/v1/admin/companies/access${query}`, token);
+}
+
+export type AdminCompanyAccess = {
+  company: {
+    id: string;
+    name: string;
+    ruc: string | null;
+    company_type: string | null;
+    created_at: string;
+  };
+  contact: {
+    id: string;
+    name: string;
+    email: string;
+    phone: string | null;
+    emailVerified: number | boolean;
+    active: number | boolean;
+  } | null;
+};
+
+export function loadAdminCompanyAccess(token: string, companyId: string): Promise<AdminCompanyAccess> {
+  return api(`/v1/admin/companies/${encodeURIComponent(companyId)}/access`, token);
+}
+
+export function adminSendPasswordReset(token: string, userId: string): Promise<{ ok: true }> {
+  return api(`/v1/admin/users/${encodeURIComponent(userId)}/send-password-reset`, token, { method: "POST" });
+}
+
+export function adminResendClientInvite(token: string, userId: string): Promise<{ ok: true }> {
+  return api(`/v1/admin/users/${encodeURIComponent(userId)}/resend-invite`, token, { method: "POST" });
+}
+
+export function adminUpdateUserEmail(
+  token: string,
+  userId: string,
+  body: { email: string; notify?: boolean; supervisorPassword: string },
+): Promise<{ id: string; email: string }> {
+  return api(`/v1/admin/users/${encodeURIComponent(userId)}/email`, token, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function adminUpdateClientContact(
+  token: string,
+  userId: string,
+  body: { contactName: string; phone?: string | null },
+): Promise<{ id: string; name: string; phone: string | null }> {
+  return api(`/v1/admin/users/${encodeURIComponent(userId)}/contact`, token, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function adminUpdateCompanyLegal(
+  token: string,
+  companyId: string,
+  body: {
+    name: string;
+    companyType: "natural" | "juridica" | null;
+    ruc: string | null;
+    contactName?: string;
+    phone?: string | null;
+    confirmModify: boolean;
+  },
+): Promise<{ id: string }> {
+  return api(`/v1/admin/companies/${encodeURIComponent(companyId)}/legal`, token, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
 export function loadGeo(token: string): Promise<{ provinces: GeoProvince[]; cantons: GeoCanton[] }> {
   return api("/v1/geo", token);
+}
+
+export type ServiceRate = { enabled: boolean; cents: number | null };
+export type ServicePrices = {
+  enabled: boolean;
+  provinces: Record<string, ServiceRate>;
+  cantons: Record<string, ServiceRate>;
+};
+
+export function loadServicePrices(token: string): Promise<ServicePrices> {
+  return api("/v1/admin/service-prices", token);
+}
+
+export function saveServicePrices(token: string, settings: ServicePrices): Promise<ServicePrices> {
+  return api("/v1/admin/service-prices", token, { method: "PUT", body: JSON.stringify(settings) });
 }
 
 export function createLocation(token: string, companyId: string, body: LocationInput): Promise<{ id: string }> {
@@ -437,13 +560,6 @@ export function updateLocation(token: string, locationId: string, body: Location
 
 export function deleteLocation(token: string, locationId: string): Promise<void> {
   return api(`/v1/locations/${encodeURIComponent(locationId)}`, token, { method: "DELETE" });
-}
-
-export function createEquipment(token: string, companyId: string, body: EquipmentInput): Promise<{ id: string }> {
-  return api(`/v1/companies/${encodeURIComponent(companyId)}/equipment`, token, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
 }
 
 export function updateEquipment(token: string, equipmentId: string, body: EquipmentInput): Promise<{ id: string }> {
@@ -492,6 +608,10 @@ export type CatalogProduct = {
   list_price?: number | null;
   stock_qty: number | null;
   in_stock: number;
+  /** Impresoras con alquiler activo (lista de productos). */
+  rented_qty?: number;
+  /** Impresoras vendidas / asignadas en compra (lista de productos). */
+  sold_qty?: number;
   description?: string;
   image_key?: string | null;
   rating?: number;
@@ -509,8 +629,6 @@ export type CatalogProductInput = {
   unitCost?: number | null;
   salePrice: number;
   listPrice?: number | null;
-  stockQty?: number | null;
-  inStock: boolean;
   description?: string;
   imageKey?: string | null;
   rating?: number;
@@ -535,8 +653,277 @@ export function deleteCatalogLookup(token: string, kind: CatalogLookupKind, id: 
   return api(`/v1/catalog/${kind}/${encodeURIComponent(id)}`, token, { method: "DELETE" });
 }
 
-export function loadCatalogProducts(token: string): Promise<{ products: CatalogProduct[] }> {
-  return api("/v1/catalog/products", token);
+export function receiveInventoryPrinters(token: string, input: {
+  id: string;
+  productId: string;
+  serials: string[];
+}) {
+  return api<{ count: number }>("/v1/catalog/inventory?action=receive-printers", token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function loadCatalogProducts(
+  token: string,
+  options?: { fresh?: boolean },
+): Promise<{ products: CatalogProduct[] }> {
+  const query = options?.fresh ? `?_=${Date.now()}` : "";
+  return api(`/v1/catalog/products${query}`, token, options?.fresh ? { cache: "no-store" } : undefined);
+}
+
+export type PrinterInventoryUnit = {
+  serial: string;
+  rental_id: string | null;
+  kind: "rent" | "sale" | null;
+  in_stock: number;
+  retired_at?: string | null;
+  received_at: string | null;
+  received_by: string | null;
+  company_name: string | null;
+  location_label: string | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  assigned_at: string | null;
+  assigned_by: string | null;
+  linked_at: string | null;
+  linked_by: string | null;
+  document_number?: string | null;
+  document_key?: string | null;
+  checkout_id?: string | null;
+};
+
+export function loadPrinterInventory(token: string, productId: string) {
+  return api<{ items: PrinterInventoryUnit[] }>(`/v1/printer-rentals?productId=${encodeURIComponent(productId)}`, token);
+}
+
+export type RetireReasonCode = "danio_fisico" | "obsolescencia" | "perdida_robo" | "costo_reparable" | "otro";
+
+export type RetireEligibility = {
+  serial: string;
+  productName: string;
+  inStock: boolean;
+  rental: {
+    id: string;
+    kind: "rent" | "sale";
+    companyName: string;
+    locationLabel: string | null;
+  } | null;
+};
+
+export function loadRetireEligibility(token: string, serial: string) {
+  return api<{ unit: RetireEligibility }>(
+    `/v1/printer-rentals?action=retire-eligibility&serial=${encodeURIComponent(serial)}`,
+    token,
+  );
+}
+
+export function registerOperationalRetire(
+  token: string,
+  input: {
+    retireId: string;
+    serial: string;
+    reasonCode: RetireReasonCode;
+    observations: string;
+    photos: string[];
+  },
+) {
+  return api<{ ok: true; id: string }>("/v1/printer-rentals?action=operational-retire", token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function uploadRetirePhoto(
+  token: string,
+  retireId: string,
+  file: Blob | ArrayBuffer,
+  contentType: string,
+): Promise<string> {
+  const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+  const key = `retirements/${retireId}/evidence-${(await mediaUuid()).slice(0, 8)}.${ext}`;
+  return uploadMediaKey(token, key, file, contentType);
+}
+
+export type ActivePrinterRental = {
+  rental_id: string;
+  serial: string;
+  kind: "rent" | "sale";
+  product_id: string;
+  company_name: string;
+  location_label: string;
+  assigned_by_name: string | null;
+  starts_on: string;
+  ends_on: string | null;
+  assigned_at: string | null;
+};
+
+export function lookupActivePrinterRental(token: string, serial: string) {
+  return api<{ rental: ActivePrinterRental }>(
+    `/v1/printer-rentals?action=active-rental&serial=${encodeURIComponent(serial)}`, token,
+  );
+}
+
+export type PrinterRentalEvent = {
+  id: string;
+  action: "assign" | "renew" | "return";
+  created_at: string;
+  actor_name: string | null;
+  company_name: string;
+  previous_ends_on: string | null;
+  ends_on: string | null;
+  starts_on?: string | null;
+};
+
+export function loadPrinterRentalHistory(token: string, serial: string) {
+  return api<{ items: PrinterRentalEvent[] }>(`/v1/printer-rentals?action=history&serial=${encodeURIComponent(serial)}`, token);
+}
+
+export type MachineHistoryItem = {
+  id: string;
+  kind: "stock_in" | "stock_out" | "stock_return" | "assign" | "renew" | "return" | "visit" | "operational_retire";
+  reason_code?: string | null;
+  created_at: string;
+  actor_name: string | null;
+  company_name?: string | null;
+  location_label?: string | null;
+  rental_kind?: "rent" | "sale" | null;
+  starts_on?: string | null;
+  ends_on?: string | null;
+  previous_ends_on?: string | null;
+  ticket_number?: string | null;
+  ticket_type?: string | null;
+  visit_status?: string | null;
+  counter_bn?: number | null;
+  counter_color?: number | null;
+  observations?: string | null;
+  photo_count?: number | null;
+  photo_keys?: string[];
+};
+
+export function loadPrinterMachineHistory(token: string, serial: string) {
+  return api<{ items: MachineHistoryItem[] }>(
+    `/v1/printer-rentals?action=machine-history&serial=${encodeURIComponent(serial)}`,
+    token,
+  );
+}
+
+export function loadPrinterLastCounters(token: string, serial: string) {
+  return api<{ counter_bn: number | null; counter_color: number | null }>(
+    `/v1/printer-rentals?action=last-counters&serial=${encodeURIComponent(serial)}`,
+    token,
+  );
+}
+
+export function updatePrinterRental(
+  token: string,
+  rentalId: string,
+  action:
+    | {
+        type: "return";
+        counterBn?: number | null;
+        counterColor?: number | null;
+        observations?: string;
+        photos: string[];
+        counterCorrection?: boolean;
+        receiptMode?: "with_report" | "without_report";
+      }
+    | {
+        type: "renew";
+        endsOn: string | null;
+        previousEndsOn: string | null;
+        counterBn?: number | null;
+        counterColor?: number | null;
+        observations?: string;
+        photos?: string[];
+        counterCorrection?: boolean;
+        receiptMode?: "with_report" | "without_report";
+      },
+) {
+  const receiptFields = {
+    counterBn: action.counterBn ?? null,
+    counterColor: action.counterColor ?? null,
+    observations: action.observations ?? "",
+    photos: action.type === "return" ? action.photos : (action.photos ?? []),
+    counterCorrection: action.counterCorrection === true,
+    receiptMode: action.receiptMode ?? "with_report",
+  };
+  const payload =
+    action.type === "return"
+      ? { rentalId, ...receiptFields }
+      : { rentalId, endsOn: action.endsOn, previousEndsOn: action.previousEndsOn, ...receiptFields };
+  return api<{ ok: true }>(`/v1/printer-rentals?action=${action.type}`, token, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadReturnReceiptPhoto(
+  token: string,
+  rentalId: string,
+  file: Blob | ArrayBuffer,
+  contentType: string,
+): Promise<string> {
+  const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+  const key = `returns/${rentalId}/receipt-${(await mediaUuid()).slice(0, 8)}.${ext}`;
+  return uploadMediaKey(token, key, file, contentType);
+}
+
+export function lookupInventorySerial(token: string, serial: string) {
+  return api<{ unit: { serial: string; product_id: string; in_stock: number; retired_at?: string | null } | null }>(
+    `/v1/catalog/inventory?code=${encodeURIComponent(serial)}&kind=serial`, token,
+  );
+}
+
+export function assignPrinterRental(token: string, input: {
+  serial: string; companyId: string; locationId: string | null; startsOn?: string; endsOn: string | null;
+  documentNumber: string; documentKey: string;
+  kind: "rent" | "sale";
+}) {
+  return api<{ id: string }>("/v1/printer-rentals", token, { method: "POST", body: JSON.stringify(input) });
+}
+
+export type CheckoutStockItem = { serial: string; model: string };
+
+export function loadCheckoutStock(token: string) {
+  return api<{ items: CheckoutStockItem[] }>("/v1/printer-rentals?action=checkout-stock", token);
+}
+
+export function loadPrinterCheckout(token: string, id: string) {
+  return api<{
+    checkout: {
+      id: string; kind: "rent" | "sale"; document_number: string; document_key: string;
+      company_name: string; location_label: string | null; starts_on: string; ends_on: string | null;
+    };
+    items: CheckoutStockItem[];
+  }>(`/v1/printer-rentals?action=checkout-detail&id=${encodeURIComponent(id)}`, token);
+}
+
+export function registerPrinterCheckout(token: string, input: {
+  checkoutId: string; serials: string[]; companyId: string; locationId: string | null;
+  kind: "rent" | "sale"; startsOn?: string; endsOn: string | null; documentNumber: string; documentKey: string;
+}) {
+  return api<{ id: string; count: number }>("/v1/printer-rentals?action=checkout", token, {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
+export function lookupInventoryCode(token: string, code: string) {
+  return api<{ product: { id: string } | null }>(
+    `/v1/catalog/inventory?code=${encodeURIComponent(code)}`, token,
+  );
+}
+
+export function receiveInventorySupply(token: string, input: {
+  id: string;
+  productId: string;
+  quantity: number;
+  barcode?: string;
+}) {
+  return api<{ ok: true }>("/v1/catalog/inventory", token, {
+    method: "POST",
+    body: JSON.stringify({ ...input, direction: 1 }),
+  });
 }
 
 export function loadCatalogProduct(token: string, id: string): Promise<{ product: CatalogProduct }> {
@@ -564,6 +951,10 @@ export function mediaObjectUrl(key: string): string {
 }
 
 /** Descarga un objeto de media con sesión (p. ej. plantillas Word privadas). */
+export function requestReportPdfUrl(token: string, ticketId: string): Promise<{ url: string }> {
+  return api(`/v1/tickets/${encodeURIComponent(ticketId)}/report/pdf`, token, { method: "POST" });
+}
+
 export async function fetchMediaBlob(token: string, key: string): Promise<Blob> {
   const response = await fetch(`${apiUrl()}/v1/media/object?key=${encodeURIComponent(key)}`, {
     headers: authHeaders(token),
@@ -575,7 +966,7 @@ export async function fetchMediaBlob(token: string, key: string): Promise<Blob> 
 async function uploadMediaKey(
   token: string,
   key: string,
-  file: Blob,
+  file: Blob | ArrayBuffer,
   contentType: string,
 ): Promise<string> {
   const signed = await api<{ key: string; uploadUrl: string }>("/v1/media/presign", token, {
@@ -587,8 +978,12 @@ async function uploadMediaKey(
     headers: { "content-type": contentType },
     body: file,
   });
-  if (!uploaded.ok) throw new Error("No se pudo subir la imagen");
+  if (!uploaded.ok) throw new Error(contentType === "application/pdf" ? "No se pudo subir el PDF" : "No se pudo subir la imagen");
   return signed.key;
+}
+
+export async function uploadCheckoutDocument(token: string, file: Blob | ArrayBuffer): Promise<string> {
+  return uploadMediaKey(token, `checkout-documents/${await mediaUuid()}.pdf`, file, "application/pdf");
 }
 
 function imageExt(contentType: string): string {
@@ -598,40 +993,41 @@ function imageExt(contentType: string): string {
 export async function uploadCatalogImage(
   token: string,
   productId: string,
-  file: Blob,
+  file: Blob | ArrayBuffer,
   contentType: string,
 ): Promise<string> {
-  const key = `catalog/products/${productId}/photo-${crypto.randomUUID().slice(0, 8)}.${imageExt(contentType)}`;
+  const key = `catalog/products/${productId}/photo-${(await mediaUuid()).slice(0, 8)}.${imageExt(contentType)}`;
   return uploadMediaKey(token, key, file, contentType);
 }
 
 export async function uploadContactImage(
   token: string,
   contactUserId: string,
-  file: Blob,
+  file: Blob | ArrayBuffer,
   contentType: string,
 ): Promise<string> {
-  const key = `contacts/${contactUserId}/photo-${crypto.randomUUID().slice(0, 8)}.${imageExt(contentType)}`;
+  const key = `contacts/${contactUserId}/photo-${(await mediaUuid()).slice(0, 8)}.${imageExt(contentType)}`;
   return uploadMediaKey(token, key, file, contentType);
 }
 
 export async function uploadProfileImage(
   token: string,
   userId: string,
-  file: Blob,
+  file: Blob | ArrayBuffer,
   contentType: string,
 ): Promise<string> {
-  const key = `profiles/${userId}/photo-${crypto.randomUUID().slice(0, 8)}.${imageExt(contentType)}`;
+  const key = `profiles/${userId}/photo-${(await mediaUuid()).slice(0, 8)}.${imageExt(contentType)}`;
   return uploadMediaKey(token, key, file, contentType);
 }
 
 export async function uploadProfileSignature(
   token: string,
   userId: string,
-  file: Blob,
+  file: ArrayBuffer,
   contentType: string,
+  assetId: string,
 ): Promise<string> {
-  const key = `profiles/${userId}/signature-${crypto.randomUUID().slice(0, 8)}.${imageExt(contentType)}`;
+  const key = `profiles/${userId}/signature-${assetId}.${imageExt(contentType)}`;
   return uploadMediaKey(token, key, file, contentType);
 }
 
@@ -654,10 +1050,10 @@ export function createTicket(
 export async function uploadTicketRequestPhoto(
   token: string,
   ticketId: string,
-  file: Blob,
+  file: Blob | ArrayBuffer,
   contentType: string,
 ): Promise<string> {
-  const key = `tickets/${ticketId}/request-${crypto.randomUUID().slice(0, 8)}.${imageExt(contentType)}`;
+  const key = `tickets/${ticketId}/request-${(await mediaUuid()).slice(0, 8)}.${imageExt(contentType)}`;
   return uploadMediaKey(token, key, file, contentType);
 }
 
@@ -693,10 +1089,10 @@ export function transitionTicket(
 export async function uploadDeliveryPhoto(
   token: string,
   ticketId: string,
-  file: Blob,
+  file: Blob | ArrayBuffer,
   contentType: string,
 ): Promise<string> {
-  const key = `tickets/${ticketId}/delivery-${crypto.randomUUID().slice(0, 8)}.${imageExt(contentType)}`;
+  const key = `tickets/${ticketId}/delivery-${(await mediaUuid()).slice(0, 8)}.${imageExt(contentType)}`;
   return uploadMediaKey(token, key, file, contentType);
 }
 
@@ -825,11 +1221,12 @@ export type EquipmentHistoryEquipment = {
   id: string;
   serial: string;
   company_id: string;
-  location_id: string;
+  location_id: string | null;
   model_name?: string;
   model_brand?: string | null;
   company_name?: string;
-  location_label?: string;
+  location_label?: string | null;
+  inventory_managed?: number | boolean;
 };
 
 export type EquipmentActiveTicket = {
@@ -872,7 +1269,7 @@ export function updateReportTemplate(
 }
 
 export async function uploadTemplateDocx(token: string, templateId: string, file: Blob): Promise<string> {
-  const key = `templates/${templateId}/plantilla-${crypto.randomUUID().slice(0, 8)}.docx`;
+  const key = `templates/${templateId}/plantilla-${(await mediaUuid()).slice(0, 8)}.docx`;
   return uploadMediaKey(
     token,
     key,
@@ -962,8 +1359,9 @@ export async function uploadReportAsset(
   token: string,
   ticketId: string,
   kind: "photo" | "signature" | "pdf",
-  file: Blob,
+  file: Blob | ArrayBuffer,
   contentType: string,
+  assetId?: string,
 ): Promise<string> {
   const ext =
     kind === "pdf"
@@ -973,7 +1371,7 @@ export async function uploadReportAsset(
         : contentType.includes("webp")
           ? "webp"
           : "jpg";
-  const key = `reports/${ticketId}/${kind}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+  const key = `reports/${ticketId}/${kind}-${assetId ?? (await mediaUuid()).slice(0, 8)}.${ext}`;
   return uploadMediaKey(token, key, file, contentType);
 }
 

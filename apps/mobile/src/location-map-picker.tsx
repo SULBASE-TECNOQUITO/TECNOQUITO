@@ -5,15 +5,13 @@ import "leaflet/dist/leaflet.css";
 import { CITY_MAP_ZOOM, DEFAULT_MAP_ZOOM, getCurrentCoords, QUITO_CENTER, type Coords } from "./geo";
 import { radius, stitch, type as typography } from "./theme";
 
+import type { LocationMapPickerProps } from "./location-map-picker-types";
+
 const MAP_HEIGHT = 340;
 
-type Props = {
-  initialLatitude?: number | null;
-  initialLongitude?: number | null;
-  locked: boolean;
-  locateNonce?: number;
-  onCenterChange: (coords: Coords) => void;
-};
+export type { LocationMapPickerProps } from "./location-map-picker-types";
+
+type Props = LocationMapPickerProps;
 
 /**
  * Mapa Leaflet (PWA / web): el centro es el punto elegido.

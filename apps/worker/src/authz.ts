@@ -24,7 +24,7 @@ const ticketColumns = `t.*, c.name as company_name, l.label as location_label, l
   l.latitude as latitude, l.longitude as longitude,
   l.notes as location_notes, l.phone as location_phone,
   l.access_contact as location_access_contact, l.access_contact_title as location_access_contact_title,
-  e.serial as equipment_serial, m.name as equipment_name, m.image_keys_json as equipment_image_keys_json,
+  coalesce(e.archived_serial, e.serial) as equipment_serial, m.name as equipment_name, m.image_keys_json as equipment_image_keys_json,
   u.name as technician_name`;
 
 const ticketJoins = `from tickets t

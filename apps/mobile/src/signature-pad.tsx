@@ -1,104 +1,92 @@
-import { useEffect, useRef } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type ViewStyle } from "react-native";
+import Svg, { Path } from "react-native-svg";
+import { encodeSignaturePng, signatureStrokeWidth, type SignaturePoint } from "./signature-png";
 import { stitch, type } from "./theme";
 
 type Props = {
   height?: number;
-  onChange: (dataUrl: string | null) => void;
+  onChange: (png: Uint8Array<ArrayBuffer> | null) => void;
 };
 
-/** Firma a pulso (canvas web). En nativo se muestra aviso hasta integrar canvas nativo. */
 export function SignaturePad({ height = 160, onChange }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawing = useRef(false);
-  const hasInk = useRef(false);
+  const [width, setWidth] = useState(0);
+  const [path, setPath] = useState("");
+  const completed = useRef<SignaturePoint[][]>([]);
+  const completedPath = useRef("");
+  const current = useRef<SignaturePoint[]>([]);
+  const origin = useRef<SignaturePoint | null>(null);
+  const activePath = useRef("");
 
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(height * dpr));
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.scale(dpr, dpr);
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#111";
-
-    function pos(event: PointerEvent) {
-      const box = canvas!.getBoundingClientRect();
-      return { x: event.clientX - box.left, y: event.clientY - box.top };
-    }
-
-    function down(event: PointerEvent) {
-      drawing.current = true;
-      const p = pos(event);
-      ctx!.beginPath();
-      ctx!.moveTo(p.x, p.y);
-      canvas!.setPointerCapture(event.pointerId);
-    }
-    function move(event: PointerEvent) {
-      if (!drawing.current) return;
-      const p = pos(event);
-      ctx!.lineTo(p.x, p.y);
-      ctx!.stroke();
-      hasInk.current = true;
-      onChangeRef.current(canvas!.toDataURL("image/png"));
-    }
-    function up() {
-      drawing.current = false;
-    }
-
-    canvas.addEventListener("pointerdown", down);
-    canvas.addEventListener("pointermove", move);
-    canvas.addEventListener("pointerup", up);
-    canvas.addEventListener("pointercancel", up);
-    return () => {
-      canvas.removeEventListener("pointerdown", down);
-      canvas.removeEventListener("pointermove", move);
-      canvas.removeEventListener("pointerup", up);
-      canvas.removeEventListener("pointercancel", up);
-    };
-  }, [height]);
-
-  function clear() {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    hasInk.current = false;
-    onChange(null);
+  function begin({ nativeEvent }: GestureResponderEvent) {
+    const { locationX, locationY, pageX, pageY } = nativeEvent;
+    origin.current = { x: pageX - locationX, y: pageY - locationY };
+    current.current = [{ x: locationX, y: locationY }];
+    activePath.current = `M ${locationX} ${locationY}`;
   }
 
-  if (Platform.OS !== "web") {
-    return (
-      <View style={[styles.box, { height }]}>
-        <Text style={styles.hint}>Firma disponible en la app web / PWA</Text>
-      </View>
-    );
+  function move({ nativeEvent }: GestureResponderEvent) {
+    if (!origin.current) return;
+    const point = {
+      x: Math.max(0, Math.min(width, nativeEvent.pageX - origin.current.x)),
+      y: Math.max(0, Math.min(height, nativeEvent.pageY - origin.current.y)),
+    };
+    const last = current.current.at(-1)!;
+    if (Math.hypot(point.x - last.x, point.y - last.y) < 0.5) return;
+    current.current.push(point);
+    activePath.current += ` L ${point.x} ${point.y}`;
+    setPath(completedPath.current + activePath.current);
+  }
+
+  function finish() {
+    origin.current = null;
+    if (current.current.length > 1 && width > 0) {
+      completed.current.push(current.current);
+      completedPath.current += activePath.current + " ";
+      onChange(encodeSignaturePng(completed.current, width, height));
+    }
+    current.current = [];
+  }
+
+  function clear() {
+    origin.current = null;
+    current.current = [];
+    completed.current = [];
+    completedPath.current = "";
+    setPath("");
+    onChange(null);
   }
 
   return (
     <View style={styles.wrap}>
-      <View style={[styles.box, { height }]}>
-        {/* @ts-expect-error canvas web */}
-        <canvas ref={canvasRef} style={{ width: "100%", height, touchAction: "none", display: "block" }} />
+      <View style={styles.box}>
+        <View
+          style={[{ height }, webGestureStyle]}
+          accessibilityLabel="Área para dibujar la firma"
+          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+          onStartShouldSetResponder={() => width > 0}
+          onResponderGrant={begin}
+          onResponderMove={move}
+          onResponderRelease={finish}
+          onResponderTerminate={finish}
+          onResponderTerminationRequest={() => false}
+        >
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Svg width="100%" height="100%">
+              <Path d={path} fill="none" stroke="#111" strokeWidth={signatureStrokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+          </View>
+        </View>
       </View>
-      <Pressable onPress={clear} style={styles.clearBtn}>
+      <Pressable accessibilityRole="button" onPress={clear} style={styles.clearBtn}>
         <Text style={styles.clearText}>Borrar firma</Text>
       </Pressable>
     </View>
   );
 }
 
+const webGestureStyle: (ViewStyle & { touchAction: "none"; userSelect: "none" }) | undefined =
+  Platform.OS === "web" ? { touchAction: "none", userSelect: "none" } : undefined;
 const styles = StyleSheet.create({
   wrap: { gap: 8 },
   box: {
@@ -108,7 +96,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     overflow: "hidden",
   },
-  hint: { ...type.bodyMd, color: stitch.secondary, textAlign: "center", marginTop: 48 },
   clearBtn: { alignSelf: "flex-end", paddingVertical: 4 },
   clearText: { ...type.labelMd, color: stitch.tertiaryContainer },
 });

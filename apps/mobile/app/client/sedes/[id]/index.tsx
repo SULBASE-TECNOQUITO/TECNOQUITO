@@ -14,7 +14,6 @@ import {
 } from "../../../../src/api";
 import {
   Badge,
-  EmptyBanner,
   Icon,
   PrimaryButton,
   Screen,
@@ -22,6 +21,7 @@ import {
   equipmentTone,
 } from "../../../../src/chrome";
 import { type Coords } from "../../../../src/geo";
+import { EmptyPanda } from "../../../../src/empty-panda";
 import {
   LocationPinControls,
   type LocationPinControlsHandle,
@@ -34,6 +34,8 @@ import {
   validateNationalPhone,
 } from "../../../../src/phone-countries";
 import { SelectMenu } from "../../../../src/select-menu";
+import { SentSuccessOverlay } from "../../../../src/sent-success";
+import { ACCESS_CONTACT_MAX, ACCESS_CONTACT_TITLE_MAX, ACCESS_NOTES_MAX } from "../../../../src/location-limits";
 import { readToken } from "../../../../src/session";
 import { cardShadow, radius, stitch, type } from "../../../../src/theme";
 
@@ -101,12 +103,14 @@ function Field({
   onChangeText,
   placeholder,
   multiline,
+  maxLength,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder?: string;
   multiline?: boolean;
+  maxLength?: number;
 }) {
   return (
     <View style={styles.field}>
@@ -117,6 +121,7 @@ function Field({
         placeholder={placeholder}
         placeholderTextColor={stitch.secondary}
         multiline={multiline}
+        maxLength={maxLength}
         style={[styles.input, multiline && styles.inputMulti]}
       />
     </View>
@@ -124,7 +129,7 @@ function Field({
 }
 
 export default function ClientSedeForm() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, assignEquipmentId } = useLocalSearchParams<{ id: string; assignEquipmentId?: string }>();
   const isNew = id === "nueva";
   const pinRef = useRef<LocationPinControlsHandle>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -139,6 +144,14 @@ export default function ClientSedeForm() {
   const [equipment, setEquipment] = useState<Row[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savedTitle, setSavedTitle] = useState("");
+  const finishSaved = useCallback(() => {
+    if (isNew && assignEquipmentId) {
+      router.dismissTo({ pathname: "/client/equipos/[equipmentId]", params: { equipmentId: assignEquipmentId } });
+    } else {
+      router.replace("/client/sedes");
+    }
+  }, [isNew, assignEquipmentId]);
   const [ready, setReady] = useState(false);
 
   useFocusEffect(
@@ -155,7 +168,10 @@ export default function ClientSedeForm() {
             loadGeo(token),
             loadList(token, "/v1/equipment"),
           ]);
-          setCompanyId(me.company?.id ?? null);
+          const target = isNew && assignEquipmentId
+            ? equipmentRows.items.find((row) => String(row.id) === assignEquipmentId)
+            : null;
+          setCompanyId(target ? String(target.company_id) : me.company?.id ?? null);
           setProvinces(geo.provinces);
           setCantons(geo.cantons);
           const mePhone = parseStoredPhone(me.phone);
@@ -215,7 +231,7 @@ export default function ClientSedeForm() {
           setReady(true);
         }
       })();
-    }, [id, isNew]),
+    }, [id, isNew, assignEquipmentId]),
   );
 
   const cantonOptions = useMemo(
@@ -290,12 +306,16 @@ export default function ClientSedeForm() {
       } else {
         await updateLocation(token, id, body);
       }
-      router.replace("/client/sedes");
+      setSavedTitle(isNew ? "Sede creada" : "Sede actualizada");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar");
     } finally {
       setBusy(false);
     }
+  }
+
+  if (savedTitle) {
+    return <SentSuccessOverlay title={savedTitle} subtitle={"La sede quedó guardada correctamente."} onDone={finishSaved} />;
   }
 
   return (
@@ -374,6 +394,7 @@ export default function ClientSedeForm() {
               value={draft.accessContact}
               onChangeText={(accessContact) => setDraft((prev) => ({ ...prev, accessContact }))}
               placeholder="Nombre del contacto"
+              maxLength={ACCESS_CONTACT_MAX}
             />
             <Field
               label="Cargo del contacto *"
@@ -382,12 +403,14 @@ export default function ClientSedeForm() {
                 setDraft((prev) => ({ ...prev, accessContactTitle }))
               }
               placeholder="Recepcionista"
+              maxLength={ACCESS_CONTACT_TITLE_MAX}
             />
             <Field
               label="Notas de acceso *"
               value={draft.notes}
               onChangeText={(notes) => setDraft((prev) => ({ ...prev, notes }))}
               placeholder="Cómo llegar, piso, instrucciones…"
+              maxLength={ACCESS_NOTES_MAX}
               multiline
             />
             {ready ? (
@@ -414,7 +437,7 @@ export default function ClientSedeForm() {
       ) : (
         <View style={styles.equipBlock}>
           {equipment.length === 0 ? (
-            <EmptyBanner message="No hay impresoras en esta sede" icon="print" />
+            <EmptyPanda sad title="No hay impresoras en esta sede" />
           ) : (
             equipment.map((row) => {
               const imageKey = firstImageKey(row);

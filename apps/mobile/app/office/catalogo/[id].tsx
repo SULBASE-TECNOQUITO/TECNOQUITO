@@ -43,7 +43,7 @@ export default function EditarProducto() {
             const token = await readToken();
             if (!token) throw new Error("Sesión no válida");
             await updateCatalogProduct(token, product.id, body);
-            router.replace("/office/catalogo");
+            router.replace("/office/catalogo/productos");
           }}
         />
       ) : null}

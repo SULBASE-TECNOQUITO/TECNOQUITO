@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   loadTicketReport,
@@ -11,68 +11,16 @@ import {
   type TicketEvent,
 } from "../../../src/api";
 import { Badge, Card, Icon, PrimaryButton, Screen, statusLabel } from "../../../src/chrome";
-import { pickImageFile } from "../../../src/pick-media";
+import { pickPhoto } from "../../../src/pick-media";
 import { SentSuccessOverlay } from "../../../src/sent-success";
 import { openPhoneCall, openWhatsApp } from "../../../src/geo";
 import { PhotoEvidence } from "../../../src/photo-carousel";
 import { RouteStopsMap } from "../../../src/route-stops-map";
 import { readToken } from "../../../src/session";
-import { formatBogotaDate, formatBogotaDateTime } from "../../../src/time-bogota";
-import {
-  SUPPLY_STATUS_LABEL,
-  TICKET_TYPE_LABEL,
-  VISIT_STATUS_LABEL,
-  radius,
-  space,
-  stitch,
-  type,
-} from "../../../src/theme";
-
-const NOTES_TRAILER_RE =
-  /\n\n(?:Preferencia de visita \(solo guía\):|Envío inmediato:)[\s\S]*$/i;
-
-function splitClientNotes(raw?: string | null): {
-  body: string;
-  clientDay: string | null;
-  clientTime: string | null;
-} {
-  const text = raw?.trim() || "";
-  if (!text) return { body: "", clientDay: null, clientTime: null };
-  const match = text.match(NOTES_TRAILER_RE);
-  if (!match || match.index == null) return { body: text, clientDay: null, clientTime: null };
-
-  const body = text.slice(0, match.index).trim();
-  const trailer = match[0].replace(/^\n\n/, "").trim();
-
-  let clientDay: string | null = null;
-  let clientTime: string | null = null;
-
-  const prefMatch = trailer.match(/Preferencia de visita \(solo guía\):\s*([^\n.]+)/i);
-  if (prefMatch?.[1]) {
-    const rawPref = prefMatch[1].trim();
-    const timeMatch = rawPref.match(/\b(\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?)\b/i);
-    if (timeMatch?.[1]) {
-      clientTime = timeMatch[1].trim();
-      const dayPart = rawPref.replace(timeMatch[0], "").trim().replace(/[,\-·]+$/, "").trim();
-      if (dayPart) clientDay = dayPart;
-    } else if (rawPref) {
-      clientDay = rawPref;
-    }
-  }
-
-  return { body, clientDay, clientTime };
-}
-
-function parsePhotos(raw?: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
-  } catch {
-    return [];
-  }
-}
+import { splitClientNotes, parseRequestPhotos } from "../../../src/ticket-request-notes";
+import { TicketRequestStatusTimes } from "../../../src/ticket-request-status-times";
+import { formatBogotaDate } from "../../../src/time-bogota";
+import { TICKET_TYPE_LABEL, radius, space, stitch, type } from "../../../src/theme";
 
 function equipmentImageKey(ticket: Ticket): string | null {
   const raw = ticket.equipment_image_keys_json;
@@ -88,121 +36,11 @@ function equipmentImageKey(ticket: Ticket): string | null {
   return null;
 }
 
-const VISIT_TIME_STEPS = ["requested", "scheduled", "en_route", "on_site", "completed"] as const;
-const SUPPLY_TIME_STEPS = ["requested", "preparing", "dispatched", "delivered"] as const;
-
-function firstEventAt(events: TicketEvent[], status: string): string | null {
-  const hit = events.find((ev) => ev.status === status);
-  return hit?.at ?? null;
-}
-
-function StatusTimeRow({
-  label,
-  at,
-  active,
-  cancelled,
-  index,
-}: {
-  label: string;
-  at: string | null;
-  active: boolean;
-  cancelled?: boolean;
-  index: number;
-}) {
-  const anim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    anim.setValue(0);
-    Animated.timing(anim, {
-      toValue: 1,
-      duration: 420,
-      delay: 80 + index * 110,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [anim, index, label, at]);
-
-  const translateY = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [18, 0],
-  });
-
-  return (
-    <Animated.View style={[styles.timeRow, { opacity: anim, transform: [{ translateY }] }]}>
-      <View
-        style={[
-          styles.timeDot,
-          at || active ? styles.timeDotOn : null,
-          cancelled ? styles.timeDotCancel : null,
-          active && !cancelled ? styles.timeDotActive : null,
-        ]}
-      />
-      <View style={styles.timeCopy}>
-        <Text
-          style={[
-            styles.timeLabel,
-            at || active ? styles.timeLabelOn : null,
-            cancelled ? styles.timeLabelCancel : null,
-          ]}
-        >
-          {label}
-        </Text>
-        <Text style={styles.timeValue}>{at ? formatBogotaDateTime(at) : "Pendiente"}</Text>
-      </View>
-    </Animated.View>
-  );
-}
-
-function RequestStatusTimes({ ticket, events }: { ticket: Ticket; events: TicketEvent[] }) {
-  const supply = ticket.type === "supplies";
-  const current = supply ? ticket.supply_status || "requested" : ticket.visit_status || "requested";
-  const labels = supply ? SUPPLY_STATUS_LABEL : VISIT_STATUS_LABEL;
-  const steps = supply ? SUPPLY_TIME_STEPS : VISIT_TIME_STEPS;
-
-  const rows: { key: string; label: string; at: string | null; active: boolean; cancelled?: boolean }[] =
-    steps.map((step) => {
-      const eventAt = firstEventAt(events, step);
-      const fallbackAt = step === "requested" ? ticket.created_at ?? null : null;
-      return {
-        key: step,
-        label: labels[step] ?? step,
-        at: eventAt || fallbackAt,
-        active: current === step,
-      };
-    });
-
-  if (current === "cancelled") {
-    rows.push({
-      key: "cancelled",
-      label: labels.cancelled ?? "Cancelado",
-      at: firstEventAt(events, "cancelled"),
-      active: true,
-      cancelled: true,
-    });
-  }
-
-  return (
-    <View style={styles.timeWrap}>
-      <Text style={styles.blockTitle}>Tiempos de la solicitud</Text>
-      <View style={styles.timeList}>
-        {rows.map((row, idx) => (
-          <StatusTimeRow
-            key={row.key}
-            label={row.label}
-            at={row.at}
-            active={row.active}
-            cancelled={row.cancelled}
-            index={idx}
-          />
-        ))}
-      </View>
-    </View>
-  );
-}
-
 export default function OfficeRequestDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [mediaToken, setMediaToken] = useState<string | null>(null);
+  const mediaHeaders = mediaToken ? { Authorization: `Bearer ${mediaToken}` } : undefined;
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
   const [events, setEvents] = useState<TicketEvent[]>([]);
   const [error, setError] = useState("");
@@ -233,12 +71,12 @@ export default function OfficeRequestDetail() {
       let deliveryPhotoKey: string | undefined;
       if (nextSupplyStep.to === "delivered") {
         // Foto obligatoria de entrega: sin ella no se marca como entregado.
-        const file = await pickImageFile();
-        if (!file) {
-          setError("Para marcar como entregado debes tomar la foto de entrega.");
+        const photo = await pickPhoto();
+        if (!photo) {
+          setError("Para marcar como entregado debes adjuntar la foto de entrega.");
           return;
         }
-        deliveryPhotoKey = await uploadDeliveryPhoto(token, ticket.id, file, file.type || "image/jpeg");
+        deliveryPhotoKey = await uploadDeliveryPhoto(token, ticket.id, photo.file, photo.contentType);
       }
       await transitionTicket(token, ticket.id, nextSupplyStep.to, undefined, deliveryPhotoKey);
       if (nextSupplyStep.to === "delivered") {
@@ -255,6 +93,7 @@ export default function OfficeRequestDetail() {
   const reload = useCallback(async () => {
     const token = await readToken();
     if (!token || !id) return;
+    if (Platform.OS !== "web") setMediaToken(token);
     try {
       const [listRes, reportRes] = await Promise.all([
         loadTickets(token),
@@ -284,8 +123,8 @@ export default function OfficeRequestDetail() {
 
   const imageKey = useMemo(() => (ticket ? equipmentImageKey(ticket) : null), [ticket]);
   const photoUrls = useMemo(
-    () => parsePhotos(ticket?.request_photo_keys_json).map((key) => mediaObjectUrl(key)),
-    [ticket?.request_photo_keys_json],
+    () => parseRequestPhotos(ticket?.request_photos_json).map((key) => mediaObjectUrl(key)),
+    [ticket?.request_photos_json],
   );
   const notesSplit = useMemo(() => splitClientNotes(ticket?.notes), [ticket?.notes]);
   const phone = ticket?.location_phone?.trim() || null;
@@ -533,7 +372,7 @@ export default function OfficeRequestDetail() {
 
           {photoUrls.length > 0 ? (
             <Card style={styles.block}>
-              <PhotoEvidence urls={photoUrls} title="Fotos del pedido" />
+              <PhotoEvidence urls={photoUrls} title="Fotos del pedido" headers={mediaHeaders} />
             </Card>
           ) : null}
 
@@ -542,12 +381,13 @@ export default function OfficeRequestDetail() {
               <PhotoEvidence
                 urls={[mediaObjectUrl(ticket.delivery_photo_key)]}
                 title="Foto de entrega"
+                headers={mediaHeaders}
               />
             </Card>
           ) : null}
 
           <Card style={styles.block}>
-            <RequestStatusTimes ticket={ticket} events={events} />
+            <TicketRequestStatusTimes ticket={ticket} events={events} animatedRail />
           </Card>
         </>
       ) : null}
@@ -664,21 +504,4 @@ const styles = StyleSheet.create({
   colTicket: { flex: 1.1 },
   colType: { flex: 1 },
   colStatus: { flex: 1 },
-  timeWrap: { gap: space.sm },
-  timeList: { gap: space.sm },
-  timeRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  timeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: stitch.outlineVariant,
-  },
-  timeDotOn: { backgroundColor: stitch.secondary },
-  timeDotActive: { backgroundColor: stitch.tertiaryContainer, transform: [{ scale: 1.2 }] },
-  timeDotCancel: { backgroundColor: stitch.primary },
-  timeCopy: { flex: 1 },
-  timeLabel: { ...type.labelMd, color: stitch.secondary },
-  timeLabelOn: { color: stitch.onSurface, fontWeight: "600" },
-  timeLabelCancel: { color: stitch.primary, fontWeight: "700" },
-  timeValue: { ...type.bodySm, color: stitch.secondary },
 });

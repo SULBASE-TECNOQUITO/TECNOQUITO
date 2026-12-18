@@ -1,5 +1,5 @@
-import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   loadEquipmentHistory,
@@ -11,6 +11,7 @@ import {
   type Row,
 } from "./api";
 import { EmptyBanner, Icon, OutlineButton, PrimaryButton, Screen } from "./chrome";
+import { EmptyPanda } from "./empty-panda";
 import { SelectMenu } from "./select-menu";
 import { readToken } from "./session";
 import { cardShadow, radius, space, stitch, type } from "./theme";
@@ -79,7 +80,7 @@ export function ClientEquipmentHistory({ equipmentId, onBack, visitPath }: Props
       setActiveTicket(data.activeTicket ?? null);
       const companyId = String(data.equipment.company_id ?? "");
       const scoped = locs.items.filter((row) => String(row.company_id ?? "") === companyId);
-      setLocations(scoped.length ? scoped : locs.items);
+      setLocations(scoped);
       const current = String(data.equipment.location_id ?? "");
       setSavedLocationId(current);
       setDraftLocationId(current);
@@ -93,9 +94,9 @@ export function ClientEquipmentHistory({ equipmentId, onBack, visitPath }: Props
     }
   }, [equipmentId]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     void reload();
-  }, [reload]);
+  }, [reload]));
 
   const locationOptions = useMemo(
     () =>
@@ -109,7 +110,7 @@ export function ClientEquipmentHistory({ equipmentId, onBack, visitPath }: Props
   const savedLabel =
     locationOptions.find((item) => item.id === savedLocationId)?.label ||
     equipment?.location_label ||
-    "—";
+    "Sin sede asignada";
   const draftLabel = locationOptions.find((item) => item.id === draftLocationId)?.label || "—";
   const dirty = Boolean(draftLocationId) && draftLocationId !== savedLocationId;
 
@@ -183,7 +184,7 @@ export function ClientEquipmentHistory({ equipmentId, onBack, visitPath }: Props
             }}
             style={[styles.tab, tab === "sede" && styles.tabOn]}
           >
-            <Text style={[styles.tabText, tab === "sede" && styles.tabTextOn]}>Cambiar sede</Text>
+            <Text style={[styles.tabText, tab === "sede" && styles.tabTextOn]}>{savedLocationId ? "Cambiar sede" : "Asignar sede"}</Text>
           </Pressable>
         </View>
 
@@ -257,13 +258,18 @@ export function ClientEquipmentHistory({ equipmentId, onBack, visitPath }: Props
           <View style={styles.sedePanel}>
             <Text style={styles.sedeCurrentLabel}>Sede actual</Text>
             <Text style={styles.sedeCurrent}>{savedLabel}</Text>
-
-            {activeTicket ? (
+            {equipment?.inventory_managed && savedLocationId ? (
+              <Text style={styles.hint}>Para trasladar esta impresora, contacta a TecnoQuito.</Text>
+            ) : !locationOptions.length && !activeTicket ? (
+              <PrimaryButton title="Registrar una sede" onPress={() => router.push({
+                pathname: "/client/sedes/[id]", params: { id: "nueva", assignEquipmentId: equipmentId },
+              })} />
+            ) : activeTicket ? (
               <View style={styles.lockedNote}>
-                <Text style={styles.error}>
-                  No se puede cambiar de sede mientras exista una solicitud activa (
-                  {activeTicket.number}).
-                </Text>
+                <EmptyPanda
+                  bare
+                  title={`No se puede cambiar de sede mientras exista una solicitud activa (${activeTicket.number}).`}
+                />
                 <OutlineButton
                   title="Ver solicitud activa"
                   onPress={() =>
@@ -314,7 +320,7 @@ export function ClientEquipmentHistory({ equipmentId, onBack, visitPath }: Props
         )}
       </Screen>
 
-      {tab === "historial" && !activeTicket ? (
+      {tab === "historial" && !activeTicket && savedLocationId ? (
         <Pressable
           onPress={() =>
             router.push({
@@ -379,7 +385,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   sedeCurrent: { ...type.headlineMd, fontSize: 18, color: stitch.onSurface, marginTop: -4 },
-  lockedNote: { gap: 10 },
+  lockedNote: { gap: 10, alignItems: "stretch" },
   actions: { gap: space.sm, marginTop: 4 },
   activeCard: {
     flexDirection: "row",

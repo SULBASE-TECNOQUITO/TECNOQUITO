@@ -17,7 +17,7 @@ export default function NuevoProducto() {
           const token = await readToken();
           if (!token) throw new Error("Sesión no válida");
           await createCatalogProduct(token, body);
-          router.replace("/office/catalogo");
+          router.replace("/office/catalogo/productos");
         }}
       />
     </Screen>

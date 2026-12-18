@@ -21,6 +21,8 @@ export const stitch = {
   errorContainer: "#ffdad6",
   onErrorContainer: "#93000a",
   outlineVariant: "#e9bcb6",
+  /** Fechas con hora (marca TecnoQuito, lectura suave). */
+  dateTimeTint: "#b54850",
   successBg: "#e8f5e9",
   successText: "#2e7d32",
 } as const;

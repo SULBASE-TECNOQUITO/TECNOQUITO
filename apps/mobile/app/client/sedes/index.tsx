@@ -2,7 +2,8 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { loadList, type Row } from "../../../src/api";
-import { EmptyBanner, Icon, Screen } from "../../../src/chrome";
+import { Icon, Screen } from "../../../src/chrome";
+import { EmptyPanda } from "../../../src/empty-panda";
 import { readToken } from "../../../src/session";
 import { cardShadow, radius, stitch, type } from "../../../src/theme";
 
@@ -108,7 +109,7 @@ export default function ClientSedes() {
           </View>
         ) : null}
         {!loading && locations.length === 0 && !error ? (
-          <EmptyBanner message="Aún no tienes sedes registradas" icon="apartment" />
+          <EmptyPanda sad title="Aún no tienes sedes registradas" />
         ) : null}
         {locations.length > 0 ? (
           <View style={styles.grid}>

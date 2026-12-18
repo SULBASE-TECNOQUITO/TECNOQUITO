@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput } from "react-native";
 import { router } from "expo-router";
 import { loadOrgHq, saveOrgHq } from "../../src/api";
-import { OutlineButton, PrimaryButton, Screen } from "../../src/chrome";
+import { Icon, PrimaryButton, Screen } from "../../src/chrome";
 import { LocationPinControls, type LocationPinControlsHandle } from "../../src/location-pin-controls";
 import { readToken } from "../../src/session";
 import { radius, stitch, type } from "../../src/theme";
@@ -60,7 +60,7 @@ export default function OfficeSede() {
       });
       setLatitude(hq.latitude);
       setLongitude(hq.longitude);
-      router.back();
+      router.dismissTo("/office/administracion");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar");
     } finally {
@@ -70,8 +70,11 @@ export default function OfficeSede() {
 
   return (
     <Screen>
+      <Pressable accessibilityRole="button" onPress={() => router.navigate("/office/administracion")} style={styles.back}>
+        <Icon name="arrow-back" size={20} color={stitch.secondary} />
+        <Text style={styles.backText}>Administración</Text>
+      </Pressable>
       <Text style={styles.title}>Sede TecnoQuito</Text>
-      <Text style={styles.sub}>Esta ubicación aparece en el mapa de ruta del técnico como casita.</Text>
 
       <Text style={styles.label}>Nombre</Text>
       <TextInput style={styles.input} value={label} onChangeText={setLabel} placeholder="Nombre de la sede" />
@@ -103,12 +106,13 @@ export default function OfficeSede() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <PrimaryButton title={saving ? "Guardando…" : "Guardar sede"} onPress={() => void save()} disabled={saving} />
-      <OutlineButton title="Volver" onPress={() => router.back()} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  back: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
+  backText: { ...type.labelMd, color: stitch.secondary },
   title: { ...type.headlineLg, color: stitch.onSurface },
   sub: { ...type.bodyMd, color: stitch.secondary, marginTop: -8 },
   label: { ...type.labelMd, color: stitch.onSurfaceVariant },

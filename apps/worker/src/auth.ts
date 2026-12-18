@@ -2,13 +2,25 @@ import { betterAuth } from "better-auth";
 import { bearer, captcha } from "better-auth/plugins";
 import { queueMailWithLink } from "./mail";
 
+function authTrustedOrigins(env: Env): string[] {
+  const base = env.BETTER_AUTH_URL.replace(/\/$/, "");
+  const origins = new Set<string>([base]);
+  if (base.includes("127.0.0.1") || base.includes("localhost")) {
+    origins.add("http://localhost:8081");
+    origins.add("http://127.0.0.1:8081");
+    origins.add("http://localhost:8082");
+    origins.add("http://127.0.0.1:8082");
+  }
+  return [...origins];
+}
+
 export function createAuth(env: Env) {
   const secret = env.TURNSTILE_SECRET?.trim();
   return betterAuth({
     database: env.DB,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: [env.BETTER_AUTH_URL],
+    trustedOrigins: authTrustedOrigins(env),
     // Sesión de 30 días que se renueva a diario mientras la app se use (por defecto eran 7 días).
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     emailAndPassword: {

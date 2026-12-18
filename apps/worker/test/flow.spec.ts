@@ -261,6 +261,24 @@ describe("flujo de negocio", () => {
     const body = (await created.json()) as { id: string; sku: string; name: string };
     expect(body.sku).toBe("IM-C9999");
     expect(body.name).toBe("Ricoh IM C9999");
+    const stock = () => env.DB.prepare("select stock_qty, in_stock from catalog_products where id = ?")
+      .bind(body.id).first();
+    expect(await stock()).toMatchObject({ stock_qty: null, in_stock: 0 });
+
+    const receipt = await exports.default.fetch(
+      new Request(`${origin}/v1/catalog/inventory`, {
+        method: "POST",
+        headers: headers({ cookie }),
+        body: JSON.stringify({
+          id: "catalog-edit-stock-receipt",
+          productId: body.id,
+          serial: "EDIT-STOCK-001",
+          quantity: 1,
+          direction: 1,
+        }),
+      }),
+    );
+    expect(receipt.status).toBe(200);
 
     const updated = await exports.default.fetch(
       new Request(`${origin}/v1/catalog/products/${body.id}`, {
@@ -275,6 +293,7 @@ describe("flujo de negocio", () => {
           ppm: 35,
           maxFormatId: "a3",
           salePrice: 1300,
+          stockQty: null,
           inStock: false,
         }),
       }),
@@ -285,10 +304,13 @@ describe("flujo de negocio", () => {
       new Request(`${origin}/v1/catalog/products`, { headers: headers({ cookie }) }),
     );
     expect(products.status).toBe(200);
-    const rows = (await products.json()) as { products: { sku: string; name: string; stock_qty: number | null }[] };
+    const rows = (await products.json()) as {
+      products: { sku: string; name: string; sale_price: number; stock_qty: number | null; in_stock: number }[];
+    };
     const row = rows.products.find((item) => item.sku === "IM-C9999");
-    expect(row?.name).toBe("Ricoh IM C9999 Edit");
-    expect(row?.stock_qty).toBeNull();
+    expect(row).toMatchObject({ name: "Ricoh IM C9999 Edit", sale_price: 1300, stock_qty: 1, in_stock: 1 });
+    expect(await env.DB.prepare("select serial from catalog_inventory_movements where id = ?")
+      .bind("catalog-edit-stock-receipt").first()).toMatchObject({ serial: "EDIT-STOCK-001" });
   });
 
   it("lista y detalla empresas con contacto y avatar en R2", async () => {
@@ -408,6 +430,28 @@ describe("flujo de negocio", () => {
     );
     expect(sede.status).toBe(201);
     const location = (await sede.json()) as { id: string };
+
+    const sedeBody = { label: "Sucursal", address: "Calle 1", provinceId: "pichincha", cantonId: "quito" };
+    const tooLong = [
+      { accessContact: "a".repeat(81) },
+      { accessContactTitle: "a".repeat(61) },
+      { notes: "a".repeat(501) },
+    ];
+    for (const extra of tooLong) {
+      for (const [method, path] of [["POST", `/v1/companies/${created.id}/locations`], ["PUT", `/v1/locations/${location.id}`]]) {
+        const rejected = await exports.default.fetch(
+          new Request(`${origin}${path}`, { method, headers: headers({ cookie }), body: JSON.stringify({ ...sedeBody, ...extra }) }),
+        );
+        expect(rejected.status).toBe(400);
+      }
+    }
+    const atLimit = await exports.default.fetch(
+      new Request(`${origin}/v1/locations/${location.id}`, {
+        method: "PUT", headers: headers({ cookie }),
+        body: JSON.stringify({ ...sedeBody, accessContact: "a".repeat(80), accessContactTitle: "a".repeat(60), notes: "a".repeat(500) }),
+      }),
+    );
+    expect(atLimit.status).toBe(200);
 
     const equipo = await exports.default.fetch(
       new Request(`${origin}/v1/companies/${created.id}/equipment`, {

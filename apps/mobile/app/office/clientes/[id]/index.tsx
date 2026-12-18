@@ -1,48 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, Text, TextInput, View, StyleSheet } from "react-native";
-import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from "expo-router";
 import {
   createLocation,
   loadCompany,
   loadGeo,
   mediaObjectUrl,
-  updateCompany,
   updateCompanyAvatar,
   uploadContactImage,
   type CompanyDetail,
   type GeoCanton,
   type GeoProvince,
 } from "../../../../src/api";
-import { Badge, Card, EmptyBanner, Icon, OutlineButton, PrimaryButton, Screen } from "../../../../src/chrome";
+import { Badge, Card, Icon, OutlineButton, PrimaryButton, Screen } from "../../../../src/chrome";
+import { EmptyPanda } from "../../../../src/empty-panda";
+import { SentSuccessOverlay } from "../../../../src/sent-success";
 import type { Coords } from "../../../../src/geo";
 import { askDiscard, setLeaveGuard } from "../../../../src/leave-guard";
 import {
   LocationPinControls,
   type LocationPinControlsHandle,
 } from "../../../../src/location-pin-controls";
-import {
-  DEFAULT_PHONE_COUNTRY_ID,
-  formatE164,
-  joinPersonName,
-  parseStoredPhone,
-  splitPersonName,
-  validateNationalPhone,
-} from "../../../../src/phone-countries";
+import { DEFAULT_PHONE_COUNTRY_ID, formatE164, validateNationalPhone } from "../../../../src/phone-countries";
 import { PhoneField } from "../../../../src/phone-field";
-import { pickImageFile } from "../../../../src/pick-media";
+import { pickPhoto } from "../../../../src/pick-media";
 import { SelectMenu } from "../../../../src/select-menu";
+import { ACCESS_CONTACT_MAX, ACCESS_CONTACT_TITLE_MAX, ACCESS_NOTES_MAX } from "../../../../src/location-limits";
 import { readToken } from "../../../../src/session";
 import { cardShadow, radius, space, stitch, type } from "../../../../src/theme";
-
-type CompanySnapshot = {
-  name: string;
-  companyType: "natural" | "juridica" | "";
-  ruc: string;
-  contactFirstName: string;
-  contactLastName: string;
-  email: string;
-  phone: string;
-};
 
 type LocDraft = {
   label: string;
@@ -84,64 +69,20 @@ function emptyLoc(provinceId = "pichincha", cantonId = "quito"): LocDraft {
 
 export default function ClienteDetalle() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const navigation = useNavigation();
   const pinRef = useRef<LocationPinControlsHandle>(null);
-  const allowLeave = useRef(false);
+  const [leaveAllowed, setLeaveAllowed] = useState(false);
   const [detail, setDetail] = useState<CompanyDetail | null>(null);
   const [provinces, setProvinces] = useState<GeoProvince[]>([]);
   const [cantons, setCantons] = useState<GeoCanton[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [uploading, setUploading] = useState(false);
-  const [editingCompany, setEditingCompany] = useState(false);
-  const [companyBaseline, setCompanyBaseline] = useState<CompanySnapshot | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savedTitle, setSavedTitle] = useState("");
+  const closeSaved = useCallback(() => setSavedTitle(""), []);
   const [showLocForm, setShowLocForm] = useState(false);
   const [pinAttempted, setPinAttempted] = useState(false);
   const [locDraft, setLocDraft] = useState<LocDraft>(emptyLoc());
-
-  const [name, setName] = useState("");
-  const [companyType, setCompanyType] = useState<"natural" | "juridica" | "">("");
-  const [ruc, setRuc] = useState("");
-  const [contactFirstName, setContactFirstName] = useState("");
-  const [contactLastName, setContactLastName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phoneCountryId, setPhoneCountryId] = useState(DEFAULT_PHONE_COUNTRY_ID);
-  const [phoneNational, setPhoneNational] = useState("");
-
-  function snapshotFromCompany(company: NonNullable<CompanyDetail["company"]>): CompanySnapshot {
-    const parsed = parseStoredPhone(company.contact_phone);
-    const contactSource =
-      company.company_type === "natural"
-        ? company.contact_name || company.name
-        : company.contact_name || "";
-    const parts = splitPersonName(contactSource);
-    return {
-      name: company.name,
-      companyType: company.company_type ?? "",
-      ruc: company.ruc ?? "",
-      contactFirstName: parts.firstName,
-      contactLastName: parts.lastName,
-      email: company.contact_email ?? "",
-      phone: formatE164(parsed.countryId, parsed.national) ?? company.contact_phone ?? "",
-    };
-  }
-
-  function applyPhoneSnapshot(raw: string) {
-    const parsed = parseStoredPhone(raw);
-    setPhoneCountryId(parsed.countryId);
-    setPhoneNational(parsed.national);
-  }
-
-  function applyCompanySnapshot(snap: CompanySnapshot) {
-    setName(snap.name);
-    setCompanyType(snap.companyType);
-    setRuc(snap.ruc);
-    setContactFirstName(snap.contactFirstName);
-    setContactLastName(snap.contactLastName);
-    setEmail(snap.email);
-    applyPhoneSnapshot(snap.phone);
-  }
 
   const reload = useCallback(async () => {
     const token = await readToken();
@@ -152,9 +93,6 @@ export default function ClienteDetalle() {
       setDetail(company);
       setProvinces(geo.provinces);
       setCantons(geo.cantons);
-      const snap = snapshotFromCompany(company.company);
-      applyCompanySnapshot(snap);
-      setCompanyBaseline(snap);
     } catch (err) {
       setDetail(null);
       setError(err instanceof Error ? err.message : "No se pudo cargar");
@@ -167,24 +105,6 @@ export default function ClienteDetalle() {
     }, [reload]),
   );
 
-  const companyCurrent = useMemo<CompanySnapshot>(
-    () => ({
-      name,
-      companyType,
-      ruc,
-      contactFirstName,
-      contactLastName,
-      email,
-      phone: formatE164(phoneCountryId, phoneNational) ?? "",
-    }),
-    [name, companyType, ruc, contactFirstName, contactLastName, email, phoneCountryId, phoneNational],
-  );
-
-  const companyDirty =
-    editingCompany &&
-    companyBaseline != null &&
-    JSON.stringify(companyCurrent) !== JSON.stringify(companyBaseline);
-
   const locDirty =
     showLocForm &&
     Boolean(
@@ -195,51 +115,39 @@ export default function ClienteDetalle() {
         locDraft.pin,
     );
 
-  const dirty = companyDirty || locDirty;
+  const dirty = locDirty;
+
+  const disablePrevention = usePreventRemove(dirty && !leaveAllowed, ({ repeat }) => {
+    void askDiscard().then((ok) => {
+      if (!ok) return;
+      setLeaveAllowed(true);
+      repeat();
+    });
+  });
 
   const canLeave = useCallback(async () => {
-    if (allowLeave.current || !dirty) return true;
+    if (leaveAllowed || !dirty) return true;
     return askDiscard();
-  }, [dirty]);
+  }, [dirty, leaveAllowed]);
 
   useEffect(() => {
     setLeaveGuard(async () => {
       const ok = await canLeave();
       if (!ok) return false;
-      allowLeave.current = true;
+      setLeaveAllowed(true);
+      disablePrevention();
       router.replace("/office/clientes");
       return true;
     });
     return () => setLeaveGuard(null);
-  }, [canLeave]);
-
-  useEffect(() => {
-    const unsub = navigation.addListener("beforeRemove", (event) => {
-      if (allowLeave.current || !dirty) return;
-      event.preventDefault();
-      void askDiscard().then((ok) => {
-        if (!ok) return;
-        allowLeave.current = true;
-        navigation.dispatch(event.data.action);
-      });
-    });
-    return unsub;
-  }, [navigation, dirty]);
+  }, [canLeave, disablePrevention]);
 
   async function goClientes() {
     const ok = await canLeave();
     if (!ok) return;
-    allowLeave.current = true;
+    setLeaveAllowed(true);
+    disablePrevention();
     router.replace("/office/clientes");
-  }
-
-  async function cancelCompanyEdit() {
-    if (companyDirty) {
-      const ok = await askDiscard();
-      if (!ok) return;
-    }
-    if (companyBaseline) applyCompanySnapshot(companyBaseline);
-    setEditingCompany(false);
   }
 
   async function cancelLocForm() {
@@ -267,14 +175,14 @@ export default function ClienteDetalle() {
       setError("Invita un contacto a la empresa antes de subir la foto");
       return;
     }
-    const file = await pickImageFile();
-    if (!file) return;
     const token = await readToken();
     if (!token) return;
     setUploading(true);
     setError("");
     try {
-      const key = await uploadContactImage(token, company.contact_user_id, file, file.type || "image/jpeg");
+      const photo = await pickPhoto();
+      if (!photo) return;
+      const key = await uploadContactImage(token, company.contact_user_id, photo.file, photo.contentType);
       await updateCompanyAvatar(token, company.id, key);
       setMessage("Foto actualizada");
       await reload();
@@ -285,63 +193,6 @@ export default function ClienteDetalle() {
     }
   }
 
-  async function saveCompany() {
-    if (!detail) return;
-    const token = await readToken();
-    if (!token) return;
-    setSaving(true);
-    setError("");
-    setMessage("");
-    try {
-      const phoneError = validateNationalPhone(phoneCountryId, phoneNational);
-      if (phoneError) {
-        setError(phoneError);
-        setSaving(false);
-        return;
-      }
-      const e164 = formatE164(phoneCountryId, phoneNational);
-      if (!e164) {
-        setError("Teléfono no válido");
-        setSaving(false);
-        return;
-      }
-      if (!contactFirstName.trim() || !contactLastName.trim()) {
-        setError(
-          companyType === "juridica"
-            ? "Ingresa nombre y apellido del contacto"
-            : "Ingresa nombre y apellido",
-        );
-        setSaving(false);
-        return;
-      }
-      const personFull = joinPersonName(contactFirstName, contactLastName);
-      if (companyType === "juridica" && !name.trim()) {
-        setError("Ingresa la razón social");
-        setSaving(false);
-        return;
-      }
-      await updateCompany(token, detail.company.id, {
-        name: companyType === "natural" ? personFull : name.trim(),
-        companyType: companyType || null,
-        ruc: ruc.replace(/\D/g, "") || null,
-        contactName: personFull,
-        email: email.trim(),
-        phone: e164,
-      });
-      setEditingCompany(false);
-      setMessage("Cliente actualizado");
-      await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function startEditCompany() {
-    if (detail?.company) setCompanyBaseline(snapshotFromCompany(detail.company));
-    setEditingCompany(true);
-  }
 
   function startAddLocation() {
     setLocDraft(emptyLoc(provinces[0]?.id ?? "pichincha", cantons[0]?.id ?? "quito"));
@@ -376,8 +227,8 @@ export default function ClienteDetalle() {
       });
       setShowLocForm(false);
       setPinAttempted(false);
-      setMessage("Sede creada");
       await reload();
+      setSavedTitle("Sede creada");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar la sede");
     } finally {
@@ -386,6 +237,10 @@ export default function ClienteDetalle() {
   }
 
   const company = detail?.company;
+
+  if (savedTitle) {
+    return <SentSuccessOverlay title={savedTitle} subtitle={"La sede quedó guardada correctamente."} onDone={closeSaved} />;
+  }
 
   return (
     <Screen>
@@ -424,89 +279,32 @@ export default function ClienteDetalle() {
               </View>
             </View>
 
-            {editingCompany ? (
-              <View style={styles.form}>
-                <SelectMenu
-                  label="Tipo"
-                  value={companyType}
-                  options={[
-                    { id: "natural", label: "Persona natural" },
-                    { id: "juridica", label: "Persona jurídica" },
-                  ]}
-                  onChange={(value) => setCompanyType(value as "natural" | "juridica")}
-                  maxHeight={120}
-                />
-                {companyType === "juridica" ? (
-                  <>
-                    <Text style={styles.label}>Razón social</Text>
-                    <TextInput value={name} onChangeText={setName} style={styles.input} autoCapitalize="words" />
-                  </>
-                ) : null}
-                <Text style={styles.label}>
-                  {companyType === "juridica" ? "Nombre del contacto" : "Nombre"}
-                </Text>
-                <TextInput
-                  value={contactFirstName}
-                  onChangeText={setContactFirstName}
-                  style={styles.input}
-                  placeholder="Nombre"
-                  placeholderTextColor={stitch.secondary}
-                  autoCapitalize="words"
-                />
-                <Text style={styles.label}>
-                  {companyType === "juridica" ? "Apellido del contacto" : "Apellido"}
-                </Text>
-                <TextInput
-                  value={contactLastName}
-                  onChangeText={setContactLastName}
-                  style={styles.input}
-                  placeholder="Apellido"
-                  placeholderTextColor={stitch.secondary}
-                  autoCapitalize="words"
-                />
-                <Text style={styles.label}>{companyType === "juridica" ? "RUC" : "Cédula"}</Text>
-                <TextInput
-                  value={ruc}
-                  onChangeText={(v) => setRuc(v.replace(/\D/g, "").slice(0, companyType === "juridica" ? 13 : 10))}
-                  style={styles.input}
-                  keyboardType="number-pad"
-                />
-                <Text style={styles.label}>Correo</Text>
-                <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" style={styles.input} />
-                <PhoneField
-                  countryId={phoneCountryId}
-                  national={phoneNational}
-                  onCountryChange={setPhoneCountryId}
-                  onNationalChange={setPhoneNational}
-                />
-                <View style={styles.rowActions}>
-                  <OutlineButton title="Cancelar" onPress={() => void cancelCompanyEdit()} />
-                  <PrimaryButton title={saving ? "Guardando…" : "Guardar"} onPress={() => void saveCompany()} disabled={saving} />
-                </View>
+            <View style={styles.metaGrid}>
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>RUC / Cédula</Text>
+                <Text style={styles.metaValue}>{company.ruc || "—"}</Text>
               </View>
-            ) : (
-              <>
-                <View style={styles.metaGrid}>
-                  <View style={styles.metaItem}>
-                    <Text style={styles.metaLabel}>RUC / Cédula</Text>
-                    <Text style={styles.metaValue}>{company.ruc || "—"}</Text>
-                  </View>
-                  <View style={styles.metaItem}>
-                    <Text style={styles.metaLabel}>Contacto</Text>
-                    <Text style={styles.metaValue}>{company.contact_name || "—"}</Text>
-                  </View>
-                  <View style={styles.metaItem}>
-                    <Text style={styles.metaLabel}>Correo</Text>
-                    <Text style={styles.metaValue}>{company.contact_email || "—"}</Text>
-                  </View>
-                  <View style={styles.metaItem}>
-                    <Text style={styles.metaLabel}>Teléfono</Text>
-                    <Text style={styles.metaValue}>{company.contact_phone || "—"}</Text>
-                  </View>
-                </View>
-                <OutlineButton title="Editar cliente" onPress={startEditCompany} />
-              </>
-            )}
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>Contacto</Text>
+                <Text style={styles.metaValue}>{company.contact_name || "—"}</Text>
+              </View>
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>Correo de acceso</Text>
+                <Text style={styles.metaValue}>{company.contact_email || "—"}</Text>
+              </View>
+              <View style={styles.metaItem}>
+                <Text style={styles.metaLabel}>Teléfono</Text>
+                <Text style={styles.metaValue}>{company.contact_phone || "—"}</Text>
+              </View>
+            </View>
+            <Text style={styles.adminHint}>
+              Para correo, contraseña o datos legales usa Administración. Aquí solo gestionas sedes y equipos en sitio.
+            </Text>
+            <PrimaryButton
+              title="Gestionar acceso en Administración"
+              icon="admin-panel-settings"
+              onPress={() => router.push(`/office/administracion/acceso/${company.id}`)}
+            />
           </Card>
 
           <View style={styles.sectionRow}>
@@ -556,6 +354,7 @@ export default function ClienteDetalle() {
                 value={locDraft.accessContact}
                 onChangeText={(accessContact) => setLocDraft((d) => ({ ...d, accessContact }))}
                 style={styles.input}
+                maxLength={ACCESS_CONTACT_MAX}
                 placeholder="Ej. Sarah Chen"
                 placeholderTextColor={stitch.secondary}
               />
@@ -564,6 +363,7 @@ export default function ClienteDetalle() {
                 value={locDraft.accessContactTitle}
                 onChangeText={(accessContactTitle) => setLocDraft((d) => ({ ...d, accessContactTitle }))}
                 style={styles.input}
+                maxLength={ACCESS_CONTACT_TITLE_MAX}
                 placeholder="Ej. Recepcionista"
                 placeholderTextColor={stitch.secondary}
               />
@@ -573,6 +373,7 @@ export default function ClienteDetalle() {
                 onChangeText={(notes) => setLocDraft((d) => ({ ...d, notes }))}
                 style={[styles.input, styles.notesInput]}
                 multiline
+                maxLength={ACCESS_NOTES_MAX}
                 placeholder={"Una instrucción por línea\nEj. Entrar por recepción principal."}
                 placeholderTextColor={stitch.secondary}
               />
@@ -591,7 +392,7 @@ export default function ClienteDetalle() {
           ) : null}
 
           {(detail?.locations.length ?? 0) === 0 ? (
-            <EmptyBanner message="Sin sedes. Crea una sede para poder asignar impresoras." icon="location-off" />
+            <EmptyPanda sad title="Aún no hay sedes" />
           ) : (
             <View style={styles.sedeButtons}>
               {detail?.locations.map((loc) => {
@@ -654,6 +455,7 @@ const styles = StyleSheet.create({
   metaItem: { width: "47%", gap: 2, minWidth: 120 },
   metaLabel: { ...type.labelSm, color: stitch.secondary, letterSpacing: 0.2 },
   metaValue: { ...type.bodyMd, color: stitch.onSurface, fontWeight: "600" },
+  adminHint: { ...type.labelSm, color: stitch.secondary, marginTop: 10, marginBottom: 10 },
   sectionRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.sm },
   section: { ...type.headlineMd, color: stitch.onSurface },
   link: { ...type.labelMd, color: stitch.tertiary, fontWeight: "700" },

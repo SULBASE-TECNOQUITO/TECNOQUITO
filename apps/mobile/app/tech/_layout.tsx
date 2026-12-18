@@ -1,14 +1,15 @@
 import { Tabs } from "expo-router";
-import { Icon, stitchTabOptions, tabIcons } from "../../src/chrome";
+import { Icon, useStitchTabOptions, tabIcons } from "../../src/chrome";
 import { RoleGate } from "../../src/gate";
 import { TechLocationReporter } from "../../src/tech-location-reporter";
 
 export default function TechLayout() {
+  const tabOptions = useStitchTabOptions();
   return (
     <RoleGate allow="technician">
       <>
         <TechLocationReporter />
-        <Tabs screenOptions={stitchTabOptions()}>
+        <Tabs screenOptions={tabOptions}>
           <Tabs.Screen
             name="tickets"
             options={{ title: "Tickets", tabBarIcon: ({ color }) => <Icon name={tabIcons.tickets} size={22} color={color} /> }}

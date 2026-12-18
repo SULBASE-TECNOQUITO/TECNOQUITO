@@ -260,7 +260,7 @@ const styles = StyleSheet.create({
   carousel: {
     backgroundColor: stitch.background,
     paddingTop: space.sm,
-    paddingBottom: space.sm,
+    paddingBottom: space.md,
     paddingHorizontal: space.md,
     borderTopWidth: 1,
     borderTopColor: stitch.surfaceContainerHigh,

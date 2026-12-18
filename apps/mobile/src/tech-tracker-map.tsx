@@ -3,32 +3,12 @@ import { Platform, Text, View, StyleSheet, type LayoutChangeEvent, type StylePro
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { CITY_MAP_ZOOM, DEFAULT_MAP_ZOOM, QUITO_CENTER } from "./geo";
+import type { TechPersonMarker, TechStopMarker, TechTrackerMapProps } from "./tech-tracker-map-types";
 import { stitch, type as typography } from "./theme";
 
-export type TechPersonMarker = {
-  id: string;
-  label: string;
-  latitude: number;
-  longitude: number;
-  color: string;
-  stale?: boolean;
-};
+export type { TechPersonMarker, TechStopMarker, TechTrackerMapProps } from "./tech-tracker-map-types";
 
-export type TechStopMarker = {
-  id: string;
-  stopNumber: number;
-  title: string;
-  latitude: number;
-  longitude: number;
-  color: string;
-};
-
-type Props = {
-  people: TechPersonMarker[];
-  stops?: TechStopMarker[];
-  focusId?: string | null;
-  style?: StyleProp<ViewStyle>;
-};
+type Props = TechTrackerMapProps;
 
 function personIcon(label: string, color: string, focused: boolean, stale: boolean) {
   const size = focused ? 40 : 34;

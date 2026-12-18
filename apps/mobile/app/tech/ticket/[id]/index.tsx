@@ -1,12 +1,14 @@
 import { useLocalSearchParams, router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { loadTickets, transitionTicket, type Ticket } from "../../../../src/api";
 import { AppHeader, Badge, Card, Icon, PrimaryButton, statusLabel } from "../../../../src/chrome";
 import { mapsNavigateUrl, openMapsUrl, openPhoneCall } from "../../../../src/geo";
 import { RouteStopsMap } from "../../../../src/route-stops-map";
 import { readToken } from "../../../../src/session";
-import { SlideToConfirm } from "../../../../src/slide-to-confirm";
+import { ConfirmActionButton } from "../../../../src/confirm-action-button";
+import { VisitEquipmentVerification } from "../../../../src/visit-equipment-verification";
+import { SentSuccessOverlay } from "../../../../src/sent-success";
 import { TICKET_TYPE_LABEL, radius, space, stitch, type } from "../../../../src/theme";
 
 function hasCoords(ticket: Ticket): ticket is Ticket & { latitude: number; longitude: number } {
@@ -73,9 +75,20 @@ export default function TechTicket() {
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openVerificationCamera, setOpenVerificationCamera] = useState(false);
+  const [showVerified, setShowVerified] = useState(false);
 
   const stopNumber = Number(stop) || 1;
   const stopTotal = Number(of) || 1;
+
+  const openReport = useCallback(() => {
+    if (!id) return;
+    router.push({
+      pathname: "/tech/ticket/[id]/informe",
+      params: { id, stop: String(stopNumber), of: String(stopTotal) },
+    });
+    setShowVerified(false);
+  }, [id, stopNumber, stopTotal]);
 
   async function reload() {
     const token = await readToken();
@@ -94,6 +107,7 @@ export default function TechTicket() {
     setMessage("");
     try {
       await transitionTicket(token, ticket.id, to);
+      if (to === "on_site") setOpenVerificationCamera(true);
       await reload();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo avanzar");
@@ -126,6 +140,10 @@ export default function TechTicket() {
       },
     ];
   }, [ticket, stopNumber]);
+
+  if (showVerified) {
+    return <SentSuccessOverlay title="Impresora verificada" onDone={openReport} />;
+  }
 
   if (!ticket) {
     return (
@@ -242,16 +260,17 @@ export default function TechTicket() {
               <Text style={styles.partsText}>Llevar: {parts.join(", ")}</Text>
             </View>
 
-            {status === "on_site" ? (
+            {status === "on_site" && ticket.equipment_verification_required && !ticket.equipment_verified_at ? (
+              <VisitEquipmentVerification key={ticket.id} ticket={ticket}
+                openCamera={openVerificationCamera} onVerified={async () => {
+                  await reload();
+                  setShowVerified(true);
+                }} />
+            ) : status === "on_site" ? (
               <PrimaryButton
                 title="Continuar a informe"
                 icon="assignment"
-                onPress={() =>
-                  router.push({
-                    pathname: "/tech/ticket/[id]/informe",
-                    params: { id: ticket.id, stop: String(stopNumber), of: String(stopTotal) },
-                  })
-                }
+                onPress={openReport}
               />
             ) : null}
             {status === "completed" ? <Text style={styles.done}>Visita finalizada</Text> : null}
@@ -318,17 +337,19 @@ export default function TechTicket() {
               </View>
 
               {status === "scheduled" ? (
-                <SlideToConfirm
-                  key="en-camino"
-                  label={busy ? "Iniciando…" : "Desliza para En camino"}
+                <ConfirmActionButton
+                  title="Marcar en camino"
+                  busyTitle="Iniciando…"
+                  busy={busy}
                   disabled={busy}
                   onConfirm={() => void markEnRoute()}
                 />
               ) : null}
               {status === "en_route" ? (
-                <SlideToConfirm
-                  key="ya-llegue"
-                  label={busy ? "Confirmando…" : "Desliza para Ya llegué"}
+                <ConfirmActionButton
+                  title="Ya llegué"
+                  busyTitle="Confirmando…"
+                  busy={busy}
                   disabled={busy}
                   onConfirm={() => void advance("on_site")}
                 />

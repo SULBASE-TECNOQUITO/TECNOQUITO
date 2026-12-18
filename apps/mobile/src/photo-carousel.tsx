@@ -16,10 +16,12 @@ function ThumbIn({
   url,
   index,
   onPress,
+  headers,
 }: {
   url: string;
   index: number;
   onPress: () => void;
+  headers?: Record<string, string>;
 }) {
   const anim = useRef(new Animated.Value(0)).current;
 
@@ -42,7 +44,7 @@ function ThumbIn({
   return (
     <Animated.View style={{ opacity: anim, transform: [{ translateY }] }}>
       <Pressable onPress={onPress} style={styles.thumbWrap}>
-        <Image source={{ uri: url }} style={styles.thumb} />
+        <Image source={{ uri: url, headers }} style={styles.thumb} />
       </Pressable>
     </Animated.View>
   );
@@ -52,9 +54,11 @@ function ThumbIn({
 export function PhotoEvidence({
   urls,
   title = "Evidencia fotográfica",
+  headers,
 }: {
   urls: string[];
   title?: string;
+  headers?: Record<string, string>;
 }) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
@@ -104,7 +108,7 @@ export function PhotoEvidence({
       </Animated.View>
       <View style={styles.grid}>
         {urls.map((url, i) => (
-          <ThumbIn key={url} url={url} index={i} onPress={() => openAt(i)} />
+          <ThumbIn key={url} url={url} index={i} onPress={() => openAt(i)} headers={headers} />
         ))}
       </View>
 
@@ -123,7 +127,7 @@ export function PhotoEvidence({
               <View style={styles.navSpacer} />
             )}
 
-            <Image source={{ uri: urls[index] }} style={styles.full} resizeMode="contain" />
+            <Image source={{ uri: urls[index], headers }} style={styles.full} resizeMode="contain" />
 
             {urls.length > 1 ? (
               <Pressable onPress={next} style={styles.nav} accessibilityLabel="Siguiente">
