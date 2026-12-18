@@ -32,11 +32,22 @@ jobs:
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           CLOUDFLARE_API_TOKEN: op://Tecnoquito/ci/credential
-          BETTER_AUTH_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/credential
-          TURNSTILE_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/TURNSTILE_SECRET
-          RESEND_API_KEY: op://Tecnoquito/tecnoquito-worker (staging)/RESEND_API_KEY
-          GOOGLE_CLIENT_ID: op://Tecnoquito/tecnoquito-worker (staging)/GOOGLE_CLIENT_ID
-          GOOGLE_CLIENT_SECRET: op://Tecnoquito/tecnoquito-worker (staging)/GOOGLE_CLIENT_SECRET
+          BETTER_AUTH_SECRET: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/credential
+          TURNSTILE_SECRET: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/TURNSTILE_SECRET
+          RESEND_API_KEY: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/RESEND_API_KEY
+          GOOGLE_CLIENT_ID: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/GOOGLE_CLIENT_ID
+          GOOGLE_CLIENT_SECRET: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/GOOGLE_CLIENT_SECRET
+          MICROSOFT_CLIENT_ID: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/MICROSOFT_CLIENT_ID
+          MICROSOFT_CLIENT_SECRET: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/MICROSOFT_CLIENT_SECRET
+
+      - name: Verify 1Password secrets resolved
+        run: |
+          for key in BETTER_AUTH_SECRET TURNSTILE_SECRET RESEND_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET; do
+            if [ -z "${!key}" ]; then
+              echo "::error::Missing or empty: $key"
+              exit 1
+            fi
+          done
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -80,6 +91,8 @@ jobs:
               "RESEND_API_KEY",
               "GOOGLE_CLIENT_ID",
               "GOOGLE_CLIENT_SECRET",
+              "MICROSOFT_CLIENT_ID",
+              "MICROSOFT_CLIENT_SECRET",
             ];
             const out = {};
             for (const k of keys) out[k] = process.env[k] ?? "";

@@ -9,7 +9,8 @@
     "test": "vitest run",
     "types": "wrangler types",
     "check": "tsc --noEmit",
-    "env:pull": "op inject -i .dev.vars.op -o .dev.vars --force"
+    "env:pull": "op inject -i .dev.vars.op -o .dev.vars --force",
+    "secrets:sync-staging": "node scripts/sync-staging-secrets-from-op.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.4.0",
