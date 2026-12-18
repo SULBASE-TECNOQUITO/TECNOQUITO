@@ -75,7 +75,12 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<string> 
   return token;
 }
 
-/** Tras OAuth web (misma origin que la API o cookie de sesión), obtiene el Bearer. */
+type GetSessionBody = {
+  session?: { token?: string };
+  user?: { role?: string };
+};
+
+/** Tras OAuth web (cookie de sesión en el mismo sitio), obtiene el Bearer. */
 export async function bearerFromOAuthSession(): Promise<string | null> {
   const base = apiUrl();
   if (!base) return null;
@@ -84,7 +89,10 @@ export async function bearerFromOAuthSession(): Promise<string | null> {
     credentials: Platform.OS === "web" ? "include" : "omit",
     headers: { origin: base },
   });
-  const token = response.headers.get("set-auth-token");
-  if (token) return token;
+  const headerToken = response.headers.get("set-auth-token");
+  if (headerToken) return headerToken;
+  if (!response.ok) return null;
+  const body = (await response.json().catch(() => null)) as GetSessionBody | null;
+  if (body?.session?.token && body.user?.role) return body.session.token;
   return null;
 }
