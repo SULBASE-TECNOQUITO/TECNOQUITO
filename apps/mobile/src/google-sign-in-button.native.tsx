@@ -1,13 +1,8 @@
 import * as Google from "expo-auth-session/providers/google";
 import { useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import {
-  beginGoogleSignInWeb,
-  googleWebClientId,
-  loadAuthProviders,
-  signInWithGoogleIdToken,
-} from "./google-sign-in";
+import { googleWebClientId, loadAuthProviders, signInWithGoogleIdToken } from "./google-sign-in";
 
 const INK = "#1a1c1c";
 const MUTED = "#6b6b6b";
@@ -46,16 +41,11 @@ export function GoogleSignInButton({ disabled, onSuccess, onError }: Props) {
     })();
   }, [response, onSuccess, onError]);
 
-  const visible = serverGoogle && (Platform.OS === "web" || Boolean(webClientId));
-  if (!visible) return null;
+  if (!serverGoogle || !webClientId) return null;
 
   async function press() {
     if (disabled) return;
     try {
-      if (Platform.OS === "web") {
-        await beginGoogleSignInWeb();
-        return;
-      }
       if (!promptAsync) {
         onError("Google no está configurado en la app.");
         return;
