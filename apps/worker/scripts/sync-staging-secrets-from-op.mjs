@@ -8,6 +8,7 @@ const ITEM = "jx3f6s6zz65sktuxsh6ymdev4m";
 const KEYS = [
   { key: "BETTER_AUTH_SECRET", field: "credential" },
   { key: "TURNSTILE_SECRET", field: "TURNSTILE_SECRET" },
+  { key: "TURNSTILE_SITE_KEY", field: "TURNSTILE_SITE_KEY" },
   { key: "RESEND_API_KEY", field: "RESEND_API_KEY" },
   { key: "GOOGLE_CLIENT_ID", field: "GOOGLE_CLIENT_ID" },
   { key: "GOOGLE_CLIENT_SECRET", field: "GOOGLE_CLIENT_SECRET" },

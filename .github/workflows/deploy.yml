@@ -34,6 +34,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: op://Tecnoquito/ci/credential
           BETTER_AUTH_SECRET: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/credential
           TURNSTILE_SECRET: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/TURNSTILE_SECRET
+          TURNSTILE_SITE_KEY: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/TURNSTILE_SITE_KEY
           RESEND_API_KEY: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/RESEND_API_KEY
           GOOGLE_CLIENT_ID: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/GOOGLE_CLIENT_ID
           GOOGLE_CLIENT_SECRET: op://Tecnoquito/jx3f6s6zz65sktuxsh6ymdev4m/GOOGLE_CLIENT_SECRET
@@ -42,7 +43,7 @@ jobs:
 
       - name: Verify 1Password secrets resolved
         run: |
-          for key in BETTER_AUTH_SECRET TURNSTILE_SECRET RESEND_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET; do
+          for key in BETTER_AUTH_SECRET TURNSTILE_SECRET TURNSTILE_SITE_KEY RESEND_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET; do
             if [ -z "${!key}" ]; then
               echo "::error::Missing or empty: $key"
               exit 1
@@ -88,6 +89,7 @@ jobs:
             const keys = [
               "BETTER_AUTH_SECRET",
               "TURNSTILE_SECRET",
+              "TURNSTILE_SITE_KEY",
               "RESEND_API_KEY",
               "GOOGLE_CLIENT_ID",
               "GOOGLE_CLIENT_SECRET",
@@ -130,6 +132,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: op://Tecnoquito/ci/credential
           BETTER_AUTH_SECRET: op://Tecnoquito/tecnoquito-worker (production)/credential
           TURNSTILE_SECRET: op://Tecnoquito/tecnoquito-worker (production)/TURNSTILE_SECRET
+          TURNSTILE_SITE_KEY: op://Tecnoquito/tecnoquito-worker (production)/TURNSTILE_SITE_KEY
           RESEND_API_KEY: op://Tecnoquito/tecnoquito-worker (production)/RESEND_API_KEY
           MCP_ADMIN_TOKEN: op://Tecnoquito/tecnoquito-worker (production)/MCP_ADMIN_TOKEN
 
@@ -166,7 +169,13 @@ jobs:
         working-directory: apps/worker
         run: |
           node -e '
-            const keys = ["BETTER_AUTH_SECRET", "TURNSTILE_SECRET", "RESEND_API_KEY", "MCP_ADMIN_TOKEN"];
+            const keys = [
+              "BETTER_AUTH_SECRET",
+              "TURNSTILE_SECRET",
+              "TURNSTILE_SITE_KEY",
+              "RESEND_API_KEY",
+              "MCP_ADMIN_TOKEN",
+            ];
             const out = {};
             for (const k of keys) out[k] = process.env[k] ?? "";
             process.stdout.write(JSON.stringify(out));
