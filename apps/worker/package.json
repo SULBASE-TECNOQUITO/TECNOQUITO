@@ -13,17 +13,17 @@
     "secrets:sync-staging": "node scripts/sync-staging-secrets-from-op.mjs"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.4.0",
+    "@cloudflare/vitest-plugin": "^1.13.0",
     "typescript": "^5.7.0",
     "vitest": "^4.1.0",
-    "wrangler": "^4.50.0"
+    "wrangler": "^4.176.0"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "^2.5.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "@modelcontextprotocol/server": "^2.5.0",
-    "agents": "^0.35.1",
-    "better-auth": "^1.7.30",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "agents": "^0.37.1",
+    "better-auth": "^1.7.31",
     "zod": "^4.6.7"
   }
 }
