@@ -39,9 +39,15 @@ async function api<T>(path: string, token: string | null, init?: RequestInit): P
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-export async function signIn(email: string, password: string): Promise<string> {
+function authJsonHeaders(captchaToken?: string): Record<string, string> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (apiUrl()) headers.origin = apiUrl();
+  if (captchaToken) headers["x-captcha-response"] = captchaToken;
+  return headers;
+}
+
+export async function signIn(email: string, password: string, captchaToken?: string): Promise<string> {
+  const headers = authJsonHeaders(captchaToken);
   const response = await fetch(`${apiUrl()}/api/auth/sign-in/email`, {
     method: "POST",
     headers,
@@ -54,6 +60,9 @@ export async function signIn(email: string, password: string): Promise<string> {
     if (code === "EMAIL_NOT_VERIFIED" || message.includes("email not verified") || message.includes("not verified")) {
       throw new Error("Debes verificar tu correo antes de iniciar sesión. Revisa tu bandeja de entrada.");
     }
+    if (code === "MISSING_RESPONSE" || message.includes("captcha")) {
+      throw new Error("Completa la verificación anti-bots e inténtalo de nuevo.");
+    }
     throw new Error("Correo o clave incorrectos");
   }
   const token = response.headers.get("set-auth-token");
@@ -61,9 +70,13 @@ export async function signIn(email: string, password: string): Promise<string> {
   return token;
 }
 
-export async function signUp(input: { name: string; email: string; password: string }): Promise<void> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (apiUrl()) headers.origin = apiUrl();
+export async function signUp(input: {
+  name: string;
+  email: string;
+  password: string;
+  captchaToken?: string;
+}): Promise<void> {
+  const headers = authJsonHeaders(input.captchaToken);
   const callbackURL = `${apiUrl() || (typeof window !== "undefined" ? window.location.origin : "")}/oauth-callback`;
   const response = await fetch(`${apiUrl()}/api/auth/sign-up/email`, {
     method: "POST",
@@ -85,15 +98,17 @@ export async function signUp(input: { name: string; email: string; password: str
       message.includes("already exists") ||
       message.includes("already registered")
     ) {
-      throw new Error("Ya existe una cuenta con ese correo. Inicia sesión o usa «¿Olvidaste tu contraseña?».");
+      return;
+    }
+    if (code === "MISSING_RESPONSE" || message.includes("captcha")) {
+      throw new Error("Completa la verificación anti-bots e inténtalo de nuevo.");
     }
     throw new Error(body?.message || body?.error || "No se pudo crear la cuenta");
   }
 }
 
-export async function requestPasswordReset(email: string): Promise<void> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (apiUrl()) headers.origin = apiUrl();
+export async function requestPasswordReset(email: string, captchaToken?: string): Promise<void> {
+  const headers = authJsonHeaders(captchaToken);
   const response = await fetch(`${apiUrl()}/api/auth/request-password-reset`, {
     method: "POST",
     headers,

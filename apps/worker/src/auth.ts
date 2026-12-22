@@ -1,7 +1,9 @@
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, captcha } from "better-auth/plugins";
-import { socialProvidersConfig } from "./auth-providers";
+import { socialProvidersConfig, turnstileEnabled } from "./auth-providers";
 import { queueMailWithLink } from "./mail";
+import { isStrongPassword, PASSWORD_RULE_MESSAGE } from "./password-policy";
 
 function authTrustedOrigins(env: Env): string[] {
   const base = env.BETTER_AUTH_URL.replace(/\/$/, "");
@@ -17,6 +19,7 @@ function authTrustedOrigins(env: Env): string[] {
 
 export function createAuth(env: Env) {
   const secret = env.TURNSTILE_SECRET?.trim();
+  const captchaOn = turnstileEnabled(env);
   return betterAuth({
     database: env.DB,
     baseURL: env.BETTER_AUTH_URL,
@@ -93,9 +96,22 @@ export function createAuth(env: Env) {
         secure: env.BETTER_AUTH_URL.startsWith("https://"),
       },
     },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const password =
+          ctx.path === "/sign-up/email"
+            ? String(ctx.body?.password ?? "")
+            : ctx.path === "/reset-password"
+              ? String(ctx.body?.newPassword ?? "")
+              : null;
+        if (password !== null && !isStrongPassword(password)) {
+          throw new APIError("BAD_REQUEST", { message: PASSWORD_RULE_MESSAGE });
+        }
+      }),
+    },
     plugins: [
       bearer(),
-      ...(secret
+      ...(captchaOn && secret
         ? [
             captcha({
               provider: "cloudflare-turnstile",

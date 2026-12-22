@@ -78,18 +78,31 @@ export function isValidEcuadorTaxId(digits: string, companyType: "natural" | "ju
   return false;
 }
 
+const RUC_DIGITS_SQL = `replace(replace(replace(replace(replace(coalesce(c.ruc, ''), '-', ''), ' ', ''), '.', ''), '_', ''), '/', '')`;
+
+/** Cédula de 10 dígitos y RUC de persona natural (cédula + 001) identifican al mismo contribuyente. */
+export function taxIdLookupKeys(digits: string): string[] {
+  if (digits.length === 10) return [digits, `${digits}001`];
+  if (digits.length === 13 && digits.endsWith("001") && validCedulaEC(digits.slice(0, 10))) {
+    return [digits, digits.slice(0, 10)];
+  }
+  return [digits];
+}
+
 async function findCompanyByRuc(db: D1Database, ruc: string) {
+  const keys = taxIdLookupKeys(ruc);
+  const placeholders = keys.map(() => "?").join(", ");
   return db
     .prepare(
       `select c.id, u.email as owner_email
        from companies c
        left join company_users cu on cu.company_id = c.id
        left join "user" u on u.id = cu.user_id and u.role = 'client'
-       where replace(replace(coalesce(c.ruc, ''), '-', ''), ' ', '') = ?
+       where ${RUC_DIGITS_SQL} in (${placeholders})
        order by case when u.email is not null then 0 else 1 end, u.createdAt asc
        limit 1`,
     )
-    .bind(ruc)
+    .bind(...keys)
     .first<{ id: string; owner_email: string | null }>();
 }
 

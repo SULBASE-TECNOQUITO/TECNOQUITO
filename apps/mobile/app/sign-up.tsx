@@ -13,6 +13,7 @@ import {
 import { Link } from "expo-router";
 import { signUp } from "../src/api";
 import { evaluatePassword, FieldError, PasswordField, PasswordStrengthPanel } from "../src/password-rules";
+import { TurnstileWidget, useTurnstileSiteKey } from "../src/turnstile-widget";
 
 const RED = "#e60012";
 const INK = "#1a1c1c";
@@ -33,6 +34,9 @@ export default function SignUp() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const turnstileSiteKey = useTurnstileSiteKey();
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   const trimmedName = name.trim();
   const trimmedEmail = email.trim().toLowerCase();
@@ -62,12 +66,24 @@ export default function SignUp() {
       return;
     }
 
+    if (turnstileSiteKey && !captchaToken) {
+      setError("Completa la verificación anti-bots e inténtalo de nuevo.");
+      return;
+    }
+
     setBusy(true);
     try {
-      await signUp({ name: trimmedName, email: trimmedEmail, password });
+      await signUp({
+        name: trimmedName,
+        email: trimmedEmail,
+        password,
+        captchaToken: captchaToken || undefined,
+      });
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear la cuenta");
+      setCaptchaToken("");
+      setCaptchaReset((value) => value + 1);
     } finally {
       setBusy(false);
     }
@@ -146,6 +162,12 @@ export default function SignUp() {
                 />
                 <FieldError message={confirmError} />
                 {error ? <Text style={styles.error}>{error}</Text> : null}
+                <TurnstileWidget
+                  siteKey={turnstileSiteKey}
+                  action="signup"
+                  resetKey={captchaReset}
+                  onToken={setCaptchaToken}
+                />
                 <Pressable
                   onPress={() => void submit()}
                   disabled={busy}

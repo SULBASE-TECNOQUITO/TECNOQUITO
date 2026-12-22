@@ -10,6 +10,7 @@ rmSync(workerPublic, { recursive: true, force: true });
 mkdirSync(workerPublic, { recursive: true });
 cpSync(distDir, workerPublic, { recursive: true });
 cpSync(path.join(mobileDir, "assets/logo-tecnoquito.png"), path.join(workerPublic, "logo-tecnoquito.png"));
+cpSync(path.join(mobileDir, "public/turnstile.html"), path.join(workerPublic, "turnstile.html"));
 
 const swSrc = path.join(mobileDir, "public/sw.js");
 let sw = readFileSync(swSrc, "utf8");

@@ -129,7 +129,7 @@ describe("auth", () => {
         body: JSON.stringify({
           name: "Cliente Nuevo",
           email,
-          password: "clave-cliente-segura",
+          password: "ClaveCliente1!",
           role: "supervisor",
         }),
       }),
@@ -150,7 +150,7 @@ describe("auth", () => {
       .first<{ n: number }>();
     expect(unverifiedMail?.n).toBe(1);
 
-    const blockedSignIn = await signIn(email, "clave-cliente-segura");
+    const blockedSignIn = await signIn(email, "ClaveCliente1!");
     expect(blockedSignIn.status).toBe(403);
 
     const dupSupervisor = await exports.default.fetch(
@@ -160,7 +160,7 @@ describe("auth", () => {
         body: JSON.stringify({
           name: "Intento Duplicado",
           email: "oficina@example.com",
-          password: "otra-clave-segura",
+          password: "OtraClave1!",
         }),
       }),
     );
@@ -175,7 +175,7 @@ describe("auth", () => {
     expect(supervisorSignIn.status).toBe(200);
 
     await env.DB.prepare(`update "user" set emailVerified = 1 where email = ?`).bind(email).run();
-    const signed = await signIn(email, "clave-cliente-segura");
+    const signed = await signIn(email, "ClaveCliente1!");
     expect(signed.status).toBe(200);
     const token = signed.headers.get("set-auth-token") ?? "";
     expect(token.length).toBeGreaterThan(10);
@@ -226,5 +226,22 @@ describe("auth", () => {
       .bind("nuevo-correo@example.com")
       .first<{ n: number }>();
     expect(changeMailOutbox?.n).toBeGreaterThan(0);
+  });
+
+  it("rechaza un registro con contraseña débil", async () => {
+    const response = await exports.default.fetch(
+      new Request(`${origin}/api/auth/sign-up/email`, {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({
+          name: "Cliente Debil",
+          email: "debil@example.com",
+          password: "clave-cliente-segura",
+        }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    const row = await env.DB.prepare(`select id from "user" where email = ?`).bind("debil@example.com").first();
+    expect(row).toBeNull();
   });
 });

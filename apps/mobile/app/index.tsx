@@ -19,6 +19,7 @@ import { clearToken, readToken, rememberProfile, saveToken } from "../src/sessio
 import { BrandBoot, markBrandBootShown } from "../src/brand-boot";
 import { GoogleSignInButton } from "../src/google-sign-in-button";
 import { MicrosoftSignInButton } from "../src/microsoft-sign-in-button";
+import { TurnstileWidget, useTurnstileSiteKey } from "../src/turnstile-widget";
 
 const RED = "#e60012";
 const RED_DEEP = "#b7000c";
@@ -54,6 +55,9 @@ export default function Login() {
   const params = useLocalSearchParams<{ emailChanged?: string | string[] }>();
   const emailChanged =
     (Array.isArray(params.emailChanged) ? params.emailChanged[0] : params.emailChanged) === "1";
+  const turnstileSiteKey = useTurnstileSiteKey();
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -195,12 +199,18 @@ export default function Login() {
 
   async function submit() {
     setError("");
+    if (turnstileSiteKey && !captchaToken) {
+      setError("Completa la verificación anti-bots e inténtalo de nuevo.");
+      return;
+    }
     setBusy(true);
     try {
-      const token = await signIn(email.trim(), password);
+      const token = await signIn(email.trim(), password, captchaToken || undefined);
       await finishSignIn(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo entrar");
+      setCaptchaToken("");
+      setCaptchaReset((value) => value + 1);
     } finally {
       setBusy(false);
     }
@@ -276,6 +286,12 @@ export default function Login() {
                 </Pressable>
               </View>
               {error ? <Text style={styles.error}>{error}</Text> : null}
+              <TurnstileWidget
+                siteKey={turnstileSiteKey}
+                action="login"
+                resetKey={captchaReset}
+                onToken={setCaptchaToken}
+              />
               <Pressable
                 onPress={() => void submit()}
                 disabled={busy}

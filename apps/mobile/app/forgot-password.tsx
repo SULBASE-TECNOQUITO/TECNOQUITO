@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Image, Pressable, Text, TextInput, View, StyleSheet } from "react-native";
 import { Link } from "expo-router";
 import { requestPasswordReset } from "../src/api";
+import { TurnstileWidget, useTurnstileSiteKey } from "../src/turnstile-widget";
 
 const RED = "#e60012";
 const INK = "#1a1c1c";
@@ -11,15 +12,25 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const turnstileSiteKey = useTurnstileSiteKey();
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   async function submit() {
     setError("");
     setMessage("");
+    if (turnstileSiteKey && !captchaToken) {
+      setError("Completa la verificación anti-bots e inténtalo de nuevo.");
+      return;
+    }
     try {
-      await requestPasswordReset(email.trim());
+      await requestPasswordReset(email.trim(), captchaToken || undefined);
       setMessage("Si el correo existe, enviamos el enlace para crear una clave nueva.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo enviar");
+    } finally {
+      setCaptchaToken("");
+      setCaptchaReset((value) => value + 1);
     }
   }
 
@@ -42,6 +53,12 @@ export default function ForgotPassword() {
         />
         {message ? <Text style={styles.note}>{message}</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        <TurnstileWidget
+          siteKey={turnstileSiteKey}
+          action="reset"
+          resetKey={captchaReset}
+          onToken={setCaptchaToken}
+        />
         <Pressable onPress={() => void submit()} style={styles.button}>
           <Text style={styles.buttonText}>Enviar enlace</Text>
         </Pressable>

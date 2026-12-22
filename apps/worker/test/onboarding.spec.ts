@@ -162,5 +162,23 @@ describe("onboarding de clientes", () => {
       }),
     );
     expect(okJuridica.status).toBe(201);
+
+    // La cédula ya registrada también bloquea el RUC de persona natural (cédula + 001).
+    const tokenRuc = await createVerifiedClient("ruc-natural@gmail.com", "Kevin Ruc");
+    const dupNaturalRuc = await exports.default.fetch(
+      new Request(`${origin}/v1/onboarding/company`, {
+        method: "POST",
+        headers: headers({ authorization: `Bearer ${tokenRuc}` }),
+        body: JSON.stringify({
+          companyType: "natural",
+          name: "Kevin Ruc",
+          ruc: "1710034065001",
+          provinceId: "pichincha",
+          cantonId: "quito",
+          address: "Av. Amazonas 100",
+        }),
+      }),
+    );
+    expect(dupNaturalRuc.status).toBe(409);
   });
 });
