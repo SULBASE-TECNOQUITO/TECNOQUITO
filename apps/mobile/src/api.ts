@@ -653,6 +653,17 @@ export function deleteLocation(token: string, locationId: string): Promise<void>
   return api(`/v1/locations/${encodeURIComponent(locationId)}`, token, { method: "DELETE" });
 }
 
+export function createEquipment(
+  token: string,
+  companyId: string,
+  body: EquipmentInput,
+): Promise<{ id: string }> {
+  return api(`/v1/companies/${encodeURIComponent(companyId)}/equipment`, token, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 export function updateEquipment(token: string, equipmentId: string, body: EquipmentInput): Promise<{ id: string }> {
   return api(`/v1/equipment/${encodeURIComponent(equipmentId)}`, token, {
     method: "PUT",
@@ -1133,6 +1144,12 @@ export function createTicket(
     urgency?: "normal" | "urgent" | null;
     requestPhotos?: string[] | null;
     scheduledAt?: string | null;
+    contactOverride?: {
+      accessContact?: string;
+      accessContactTitle?: string;
+      phone?: string;
+      notes?: string;
+    };
   },
 ): Promise<{ id: string; number: string }> {
   return api("/v1/tickets", token, { method: "POST", body: JSON.stringify(body) });

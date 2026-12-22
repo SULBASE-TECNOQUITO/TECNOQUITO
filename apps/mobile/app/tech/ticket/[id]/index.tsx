@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { loadTickets, transitionTicket, type Ticket } from "../../../../src/api";
 import { AppHeader, Badge, Card, Icon, PrimaryButton, statusLabel } from "../../../../src/chrome";
+import { ensureReportPdf } from "../../../../src/ensure-report-pdf";
+import { OpenReportPdfButton } from "../../../../src/open-report-pdf-button";
 import { mapsNavigateUrl, openMapsUrl, openPhoneCall } from "../../../../src/geo";
 import { RouteStopsMap } from "../../../../src/route-stops-map";
 import { readToken } from "../../../../src/session";
@@ -93,7 +95,11 @@ export default function TechTicket() {
   async function reload() {
     const token = await readToken();
     if (!token) return;
-    setTicket((await loadTickets(token)).tickets.find((row) => row.id === id) ?? null);
+    const found = (await loadTickets(token)).tickets.find((row) => row.id === id) ?? null;
+    setTicket(found);
+    if (found?.visit_status === "completed") {
+      void ensureReportPdf(token, found.id).catch(() => {});
+    }
   }
 
   useEffect(() => {
@@ -273,7 +279,12 @@ export default function TechTicket() {
                 onPress={openReport}
               />
             ) : null}
-            {status === "completed" ? <Text style={styles.done}>Visita finalizada</Text> : null}
+            {status === "completed" ? (
+              <View style={{ gap: 10 }}>
+                <Text style={styles.done}>Visita finalizada</Text>
+                <OpenReportPdfButton ticketId={ticket.id} />
+              </View>
+            ) : null}
 
             <Pressable onPress={() => router.push("/tech/tickets")} style={styles.historyLink}>
               <Text style={styles.link}>Ver tickets del día</Text>

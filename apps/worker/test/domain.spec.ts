@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { suggestTechnician } from "../src/domain/assign";
 import { clusterTickets } from "../src/domain/cluster";
-import { canTransitionSupply, canTransitionVisit, roleAllowsTransition } from "../src/domain/ticket";
+import { CLIENT_EDIT_WINDOW_MS, canTransitionSupply, canTransitionVisit, clientCanEditTicket, roleAllowsTransition } from "../src/domain/ticket";
 
 describe("máquina de estados", () => {
   it("avanza la visita de a un paso y solo cancela al inicio", () => {
@@ -22,6 +22,15 @@ describe("máquina de estados", () => {
     expect(roleAllowsTransition("technician", "scheduled", "en_route", "visit")).toBe(true);
     expect(roleAllowsTransition("technician", "requested", "scheduled", "visit")).toBe(false);
     expect(roleAllowsTransition("supervisor", "requested", "scheduled", "visit")).toBe(true);
+  });
+
+  it("permite adjuntar al pedido del cliente solo durante 10 minutos", () => {
+    expect(CLIENT_EDIT_WINDOW_MS).toBe(10 * 60 * 1000);
+    const createdAt = "2026-12-22T12:00:00.000Z";
+    const base = { visitStatus: "requested", supplyStatus: null, createdAt };
+    expect(clientCanEditTicket({ ...base, nowMs: Date.parse(createdAt) + 9 * 60 * 1000 })).toBe(true);
+    expect(clientCanEditTicket({ ...base, nowMs: Date.parse(createdAt) + 11 * 60 * 1000 })).toBe(false);
+    expect(clientCanEditTicket({ ...base, visitStatus: "scheduled", nowMs: Date.parse(createdAt) + 60_000 })).toBe(false);
   });
 });
 

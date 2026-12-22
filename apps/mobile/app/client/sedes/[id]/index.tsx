@@ -15,6 +15,7 @@ import {
 import {
   Badge,
   Icon,
+  OutlineButton,
   PrimaryButton,
   Screen,
   equipmentLabel,
@@ -140,6 +141,7 @@ export default function ClientSedeForm() {
   const [provinces, setProvinces] = useState<GeoProvince[]>([]);
   const [cantons, setCantons] = useState<GeoCanton[]>([]);
   const [companyId, setCompanyId] = useState<string | null>(null);
+  const [meInfo, setMeInfo] = useState<{ name: string; companyName: string; countryId: string; national: string } | null>(null);
   const [tab, setTab] = useState<Tab>("sede");
   const [equipment, setEquipment] = useState<Row[]>([]);
   const [error, setError] = useState("");
@@ -175,6 +177,12 @@ export default function ClientSedeForm() {
           setProvinces(geo.provinces);
           setCantons(geo.cantons);
           const mePhone = parseStoredPhone(me.phone);
+          setMeInfo({
+            name: me.name?.trim() || "",
+            companyName: me.company?.name?.trim() || "",
+            countryId: mePhone.countryId,
+            national: mePhone.national,
+          });
           if (isNew) {
             setDraft({
               ...emptyDraft,
@@ -256,15 +264,15 @@ export default function ClientSedeForm() {
       return;
     }
     if (!draft.accessContact.trim()) {
-      setError("El contacto de acceso es obligatorio.");
+      setError("La persona de contacto es obligatoria.");
       return;
     }
     if (!draft.accessContactTitle.trim()) {
-      setError("El cargo del contacto es obligatorio.");
+      setError("El cargo es obligatorio.");
       return;
     }
     if (!draft.notes.trim()) {
-      setError("Las notas de acceso son obligatorias.");
+      setError("Las observaciones son obligatorias.");
       return;
     }
     const phoneError = validateNationalPhone(phoneCountryId, phoneNational);
@@ -383,6 +391,22 @@ export default function ClientSedeForm() {
               onChange={(cantonId) => setDraft((prev) => ({ ...prev, cantonId }))}
               placeholder="Elegir cantón"
             />
+            {meInfo ? (
+              <OutlineButton
+                title="Mismos datos de la empresa"
+                onPress={() => {
+                  setDraft((prev) => ({
+                    ...prev,
+                    accessContact: meInfo.name || meInfo.companyName || prev.accessContact,
+                    accessContactTitle: prev.accessContactTitle.trim() || "Representante",
+                  }));
+                  if (meInfo.national) {
+                    setPhoneCountryId(meInfo.countryId);
+                    setPhoneNational(meInfo.national);
+                  }
+                }}
+              />
+            ) : null}
             <PhoneField
               countryId={phoneCountryId}
               national={phoneNational}
@@ -390,14 +414,14 @@ export default function ClientSedeForm() {
               onNationalChange={setPhoneNational}
             />
             <Field
-              label="Contacto de acceso *"
+              label="Persona de contacto *"
               value={draft.accessContact}
               onChangeText={(accessContact) => setDraft((prev) => ({ ...prev, accessContact }))}
               placeholder="Nombre del contacto"
               maxLength={ACCESS_CONTACT_MAX}
             />
             <Field
-              label="Cargo del contacto *"
+              label="Cargo *"
               value={draft.accessContactTitle}
               onChangeText={(accessContactTitle) =>
                 setDraft((prev) => ({ ...prev, accessContactTitle }))
@@ -406,7 +430,7 @@ export default function ClientSedeForm() {
               maxLength={ACCESS_CONTACT_TITLE_MAX}
             />
             <Field
-              label="Notas de acceso *"
+              label="Observaciones *"
               value={draft.notes}
               onChangeText={(notes) => setDraft((prev) => ({ ...prev, notes }))}
               placeholder="Cómo llegar, piso, instrucciones…"

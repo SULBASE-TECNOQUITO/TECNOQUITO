@@ -240,7 +240,7 @@ export default function SetupCompany() {
 
         <Text style={styles.label}>Nombre de sede (opcional)</Text>
         <TextInput
-          placeholder={companyType === "natural" ? "Ej: Principal" : "Ej: Matriz"}
+          placeholder={companyType === "natural" ? "Ej: Sede única / Principal" : "Ej: Sede única / Matriz"}
           placeholderTextColor={stitch.outline}
           value={locationLabel}
           onChangeText={setLocationLabel}

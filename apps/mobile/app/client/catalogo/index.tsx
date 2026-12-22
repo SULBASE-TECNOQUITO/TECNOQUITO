@@ -89,8 +89,11 @@ function ProductCard({
   );
 }
 
+const CLIENT_CATEGORIES = new Set(["impresoras", "toners"]);
+
 export default function ClientCatalogo() {
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [category, setCategory] = useState<"all" | "impresoras" | "toners">("all");
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [error, setError] = useState("");
@@ -109,7 +112,8 @@ export default function ClientCatalogo() {
         try {
           const productRows = await loadCatalogProducts(token);
           if (!active) return;
-          setProducts(productRows.products);
+          // Mostrar solo Impresoras y Tóneres al cliente (ocultar repuestos).
+          setProducts(productRows.products.filter((p) => CLIENT_CATEGORIES.has(p.category_id)));
           setError("");
         } catch (err) {
           if (!active) return;
@@ -125,9 +129,10 @@ export default function ClientCatalogo() {
   );
 
   const visible = useMemo(() => {
+    const byCat = category === "all" ? products : products.filter((p) => p.category_id === category);
     const q = query.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((row) => {
+    if (!q) return byCat;
+    return byCat.filter((row) => {
       const haystack = [
         row.name,
         row.sku,
@@ -141,7 +146,7 @@ export default function ClientCatalogo() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [products, query]);
+  }, [products, category, query]);
 
   const featured = visible[0] ?? null;
   const rest = visible.slice(1);
@@ -154,7 +159,8 @@ export default function ClientCatalogo() {
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder=""
+          placeholder="Buscar impresoras o tóneres…"
+          placeholderTextColor="#8a8f96"
           autoCorrect={false}
           autoCapitalize="none"
           style={styles.search}
@@ -162,6 +168,27 @@ export default function ClientCatalogo() {
           onFocus={() => setSearchFocused(true)}
           onBlur={() => setSearchFocused(false)}
         />
+      </View>
+
+      <View style={styles.catRow}>
+        {(
+          [
+            { id: "all", label: "Todos" },
+            { id: "impresoras", label: "Impresoras" },
+            { id: "toners", label: "Tóneres" },
+          ] as const
+        ).map((item) => {
+          const active = category === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              onPress={() => setCategory(item.id)}
+              style={[styles.catChip, active && styles.catChipOn]}
+            >
+              <Text style={[styles.catText, active && styles.catTextOn]}>{item.label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -216,6 +243,21 @@ const styles = StyleSheet.create({
     padding: 0,
     outlineStyle: "none" as never,
   },
+  catRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  catChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: stitch.outlineVariant,
+    backgroundColor: "#fff",
+  },
+  catChipOn: {
+    borderColor: stitch.primary,
+    backgroundColor: stitch.onPrimaryContainer,
+  },
+  catText: { ...type.labelMd, color: stitch.secondary, fontWeight: "600" },
+  catTextOn: { color: stitch.primary, fontWeight: "700" },
   error: { ...type.labelMd, color: stitch.error },
   featured: {
     backgroundColor: "#fff",

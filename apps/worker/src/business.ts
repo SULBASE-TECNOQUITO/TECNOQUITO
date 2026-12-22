@@ -929,8 +929,14 @@ export async function handleBusiness(
   if (request.method === "POST" && companyEquipment) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
     const companyId = decodeURIComponent(companyEquipment[1]!);
+    if (actor.role === "technician") return forbid();
+    if (actor.role === "client") {
+      const member = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
+        .bind(companyId, actor.id)
+        .first<{ ok: number }>();
+      if (!member) return forbid();
+    }
     const body = (await request.json().catch(() => null)) as {
       locationId?: string;
       modelId?: string;
@@ -1391,6 +1397,12 @@ export async function handleBusiness(
       urgency?: "normal" | "urgent" | null;
       requestPhotos?: string[] | null;
       scheduledAt?: string | null;
+      contactOverride?: {
+        accessContact?: string;
+        accessContactTitle?: string;
+        phone?: string;
+        notes?: string;
+      };
     } | null;
     if (!body?.companyId || !body.locationId || !body.equipmentId || !body.type) return json(400, { error: "invalid_body" });
     if (actor.role === "client") {
@@ -1459,21 +1471,32 @@ export async function handleBusiness(
         ? body.partsBringing.map((p) => String(p).trim()).filter(Boolean)
         : [],
     );
-    const urgency = body.urgency === "urgent" ? "urgent" : body.urgency === "normal" ? "normal" : null;
+    if (body.type === "preventive" && body.urgency === "urgent") {
+      return json(400, { error: "El mantenimiento preventivo no puede ser urgente" });
+    }
+    const urgency =
+      body.type === "preventive"
+        ? "normal"
+        : body.urgency === "urgent"
+          ? "urgent"
+          : body.urgency === "normal"
+            ? "normal"
+            : null;
     const requestPhotos = Array.isArray(body.requestPhotos)
       ? body.requestPhotos
           .map((key) => String(key).trim())
           .filter((key) => key.startsWith(`tickets/${id}/`) || key.startsWith(`tickets/pending/${actor.id}/`))
           .slice(0, 6)
       : [];
+    const override = body.contactOverride;
     const locationSnapshot = JSON.stringify({
       id: location.id,
       label: location.label,
       address: location.address,
-      phone: location.phone,
-      access_contact: location.access_contact,
-      access_contact_title: location.access_contact_title,
-      notes: location.notes,
+      phone: override?.phone?.trim() || location.phone,
+      access_contact: override?.accessContact?.trim() || location.access_contact,
+      access_contact_title: override?.accessContactTitle?.trim() || location.access_contact_title,
+      notes: override?.notes?.trim() || location.notes,
       latitude: location.latitude,
       longitude: location.longitude,
       captured_at: now,
@@ -1637,6 +1660,9 @@ export async function handleBusiness(
     const urgency = body?.urgency === undefined ? undefined : body.urgency;
     if (urgency != null && urgency !== "normal" && urgency !== "urgent") {
       return json(400, { error: "Urgencia inválida" });
+    }
+    if (existing.type === "preventive" && urgency === "urgent") {
+      return json(400, { error: "El mantenimiento preventivo no puede ser urgente" });
     }
     const scheduledAt =
       actor.role === "supervisor" && body?.scheduledAt !== undefined ? body.scheduledAt?.trim() || null : undefined;
@@ -2264,6 +2290,20 @@ export async function handleBusiness(
     const assignable = normalized.filter((group) => group.technicianId && group.ticketIds.length > 0);
     const now = new Date().toISOString();
 
+    const techNotifs = new Map<string, { isNew: boolean; ticketIds: string[] }>();
+    const techHadPriorRoute = new Map<string, boolean>();
+    for (const group of assignable) {
+      const tid = group.technicianId;
+      if (!tid || techHadPriorRoute.has(tid)) continue;
+      const existingTechDay = await env.DB.prepare(
+        `select count(*) as n from tickets
+         where technician_id = ? and visit_status = 'scheduled' and substr(scheduled_at, 1, 10) = ?`,
+      )
+        .bind(tid, body.date)
+        .first<{ n: number }>();
+      techHadPriorRoute.set(tid, (existingTechDay?.n ?? 0) > 0);
+    }
+
     for (const group of assignable) {
       const tech = await env.DB.prepare(
         `select t.user_id from technicians t join "user" u on u.id = t.user_id
@@ -2274,7 +2314,7 @@ export async function handleBusiness(
       if (!tech) return json(400, { error: "Técnico inválido" });
 
       let techHadChange = false;
-      let techIsNewRoute = false;
+      const techIsNewRoute = !(group.technicianId ? techHadPriorRoute.get(group.technicianId) : false);
       const changedTicketIds: string[] = [];
 
       for (const ticketId of group.ticketIds) {
@@ -2357,7 +2397,6 @@ export async function handleBusiness(
         if (changed) {
           techHadChange = true;
           changedTicketIds.push(ticketId);
-          if (!prevTechId || techChanged || newlyScheduled) techIsNewRoute = true;
         }
 
         if (prevTechId && techChanged) {
@@ -2395,20 +2434,30 @@ export async function handleBusiness(
       }
 
       if (techHadChange && group.technicianId) {
-        const count = changedTicketIds.length;
-        const firstTicketId = changedTicketIds[0] || group.ticketIds[0] || "";
-        await createUserNotifications(env, [group.technicianId], {
-          kind: techIsNewRoute ? "route_assigned" : "route_updated",
-          title: techIsNewRoute ? "Ruta asignada" : "Ruta actualizada",
-          body: `${count} visita${count === 1 ? "" : "s"} · ${body.date}`,
-          ticketId: firstTicketId,
-          now,
-        });
+        const entry = techNotifs.get(group.technicianId) ?? { isNew: techIsNewRoute, ticketIds: [] };
+        entry.isNew = entry.isNew && techIsNewRoute;
+        for (const tid of changedTicketIds) {
+          if (!entry.ticketIds.includes(tid)) entry.ticketIds.push(tid);
+        }
+        techNotifs.set(group.technicianId, entry);
       }
 
       await env.DB.prepare(`update technicians set last_assigned_at = ? where user_id = ?`)
         .bind(now, group.technicianId)
         .run();
+    }
+
+    for (const [techId, entry] of techNotifs.entries()) {
+      const count = entry.ticketIds.length;
+      if (count === 0) continue;
+      const firstTicketId = entry.ticketIds[0] || "";
+      await createUserNotifications(env, [techId], {
+        kind: entry.isNew ? "route_assigned" : "route_updated",
+        title: entry.isNew ? "Ruta asignada" : "Ruta actualizada",
+        body: `${count} visita${count === 1 ? "" : "s"} · ${body.date}`,
+        ticketId: firstTicketId,
+        now,
+      });
     }
 
     await env.DB.prepare(

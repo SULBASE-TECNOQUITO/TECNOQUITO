@@ -4,6 +4,7 @@ import { cardShadow, radius, stitch, type } from "./theme";
 
 type OptionCard = {
   title: string;
+  subtitle?: string;
   icon?: Parameters<typeof Icon>[0]["name"];
   image?: ImageSourcePropType;
   onPress: () => void;
@@ -12,7 +13,7 @@ type OptionCard = {
 export function CatalogOptionCards({ options }: { options: readonly OptionCard[] }) {
   return (
     <View style={styles.grid}>
-      {options.map(({ title, icon, image, onPress }) => (
+      {options.map(({ title, subtitle, icon, image, onPress }) => (
         <Pressable key={title} accessibilityRole="button" onPress={onPress}
           style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
           <View style={styles.icon}>
@@ -23,6 +24,7 @@ export function CatalogOptionCards({ options }: { options: readonly OptionCard[]
             ) : null}
           </View>
           <Text style={styles.title}>{title}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </Pressable>
       ))}
     </View>
@@ -57,4 +59,5 @@ const styles = StyleSheet.create({
   },
   heroImage: { width: 44, height: 44 },
   title: { ...type.labelMd, color: stitch.onSurface, textAlign: "center" },
+  subtitle: { fontSize: 12, lineHeight: 16, color: stitch.secondary, textAlign: "center" },
 });
