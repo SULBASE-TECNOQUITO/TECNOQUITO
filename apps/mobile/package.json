@@ -6,7 +6,7 @@
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
-    "test": "node --experimental-strip-types --test src/api.test.ts src/inventory-scan-gate.test.mjs src/surfaces.test.ts",
+    "test": "node --experimental-strip-types --test src/api.test.ts src/inventory-excel.test.ts src/inventory-scan-gate.test.mjs src/surfaces.test.ts",
     "build:web": "expo export -p web && node scripts/sync-worker-public.mjs && node scripts/pwa-inject.mjs ../worker/public/index.html"
   },
   "dependencies": {
@@ -44,7 +44,8 @@
     "react-native-screens": "~4.31.0",
     "react-native-svg": "15.16.0",
     "react-native-web": "^0.21.2",
-    "react-native-webview": "^14.0.1"
+    "react-native-webview": "^14.0.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/jszip": "^3.4.0",
