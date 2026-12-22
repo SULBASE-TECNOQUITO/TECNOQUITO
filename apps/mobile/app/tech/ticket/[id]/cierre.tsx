@@ -64,6 +64,11 @@ export default function CierreConformidad() {
   const [signerTitle, setSignerTitle] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("");
   const [paymentOther, setPaymentOther] = useState("");
+  const [paymentProof, setPaymentProof] = useState<{
+    key: string;
+    preview: string;
+    headers?: Record<string, string>;
+  } | null>(null);
   const [needsSignature, setNeedsSignature] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -127,6 +132,9 @@ export default function CierreConformidad() {
         setTicket(data.ticket);
         setPaymentMethod(data.report.payment_method || "");
         setPaymentOther(data.report.payment_other || "");
+        const proofKey = data.report.payment_proof_key?.trim() || "";
+        const authHeaders = Platform.OS === "web" ? undefined : { Authorization: `Bearer ${token}` };
+        setPaymentProof(proofKey ? { key: proofKey, preview: mediaObjectUrl(proofKey), headers: authHeaders } : null);
         try {
           const parsed = JSON.parse(data.report.photos_json || "[]") as unknown;
           const keys = Array.isArray(parsed) ? parsed.map(String).slice(0, MAX_PHOTOS) : [];
@@ -195,6 +203,35 @@ export default function CierreConformidad() {
       const removed = prev.find((p) => p.key === key);
       releasePhotoPreview(removed?.preview);
       return next;
+    });
+    setError("");
+  }
+
+  async function pickPaymentProof() {
+    const token = await readToken();
+    if (!token || !id) return;
+    setBusy(true);
+    setError("");
+    try {
+      const photo = await pickPhoto();
+      if (!photo) return;
+      const key = await uploadReportAsset(token, id, "photo", photo.file, photo.contentType, randomUUID());
+      const preview = photoPreviewUri(photo);
+      setPaymentProof((prev) => {
+        if (prev?.preview) releasePhotoPreview(prev.preview);
+        return { key, preview };
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo subir el comprobante");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function clearPaymentProof() {
+    setPaymentProof((prev) => {
+      if (prev?.preview) releasePhotoPreview(prev.preview);
+      return null;
     });
     setError("");
   }
@@ -321,6 +358,7 @@ export default function CierreConformidad() {
         result: report.result || "",
         paymentMethod,
         paymentOther: paymentMethod === "Otro" ? paymentOther.trim().slice(0, TEXT_MAX) : "",
+        paymentProofKey: paymentMethod === "No Pago" ? null : paymentProof?.key ?? null,
         outputPdfKey,
         submit: true,
       });
@@ -472,6 +510,36 @@ export default function CierreConformidad() {
             {paymentOther.length}/{TEXT_MAX}
           </Text>
         </>
+      ) : null}
+
+      {paymentMethod && paymentMethod !== "No Pago" ? (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.label}>Comprobante de pago (opcional)</Text>
+          {paymentProof ? (
+            <View style={styles.thumbWrap}>
+              <Image
+                source={{ uri: paymentProof.preview, headers: paymentProof.headers }}
+                style={styles.thumb}
+              />
+              <Pressable
+                onPress={clearPaymentProof}
+                style={styles.removeBtn}
+                accessibilityLabel="Eliminar comprobante de pago"
+              >
+                <Icon name="close" size={16} color="#fff" />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => void pickPaymentProof()}
+              style={[styles.addPhoto, { width: "100%", height: 76, flexDirection: "row", gap: 8 }]}
+              disabled={busy}
+            >
+              <Icon name="receipt-long" size={24} color={stitch.secondary} />
+              <Text style={styles.addPhotoText}>Subir foto de comprobante</Text>
+            </Pressable>
+          )}
+        </View>
       ) : null}
 
       <Text style={styles.label}>

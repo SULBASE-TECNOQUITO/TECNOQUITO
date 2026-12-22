@@ -2883,6 +2883,7 @@ export async function handleBusiness(
         left_at: string | null;
         payment_method?: string;
         payment_other?: string;
+        payment_proof_key?: string | null;
         tech_signature_key?: string | null;
         output_docx_key?: string | null;
       }>();
@@ -2909,6 +2910,7 @@ export async function handleBusiness(
       result?: string;
       paymentMethod?: string;
       paymentOther?: string;
+      paymentProofKey?: string | null;
       outputPdfKey?: string | null;
       submit?: boolean;
     } | null;
@@ -3014,6 +3016,15 @@ export async function handleBusiness(
     const paymentOther = clipText(
       has("paymentOther") ? body?.paymentOther || "" : existing?.payment_other || "",
     );
+    const rawPaymentProof = has("paymentProofKey")
+      ? body?.paymentProofKey?.trim() || null
+      : existing?.payment_proof_key || null;
+    const paymentProofKey =
+      paymentMethod === "No Pago"
+        ? null
+        : rawPaymentProof && rawPaymentProof.startsWith(`reports/${ticketId}/`)
+          ? rawPaymentProof
+          : null;
     let arrivedAt = existing?.arrived_at || null;
     if (!arrivedAt) {
       const arrivalEvent = await env.DB.prepare(
@@ -3102,9 +3113,9 @@ export async function handleBusiness(
          counter_bn, counter_color, minutes, photos_json, signature_key,
          signer_name, signer_title, status, rendered_md, output_docx_key,
          checklist_json, toner_levels_json, toner_type, worn_parts, observations, result,
-         payment_method, payment_other, tech_signature_key,
+         payment_method, payment_other, payment_proof_key, tech_signature_key,
          arrived_at, left_at, created_at, updated_at
-       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        on conflict(ticket_id) do update set
          template_id = excluded.template_id,
          symptom = excluded.symptom,
@@ -3129,6 +3140,7 @@ export async function handleBusiness(
          result = excluded.result,
          payment_method = excluded.payment_method,
          payment_other = excluded.payment_other,
+         payment_proof_key = excluded.payment_proof_key,
          tech_signature_key = excluded.tech_signature_key,
          arrived_at = coalesce(visit_reports.arrived_at, excluded.arrived_at),
          left_at = excluded.left_at,
@@ -3159,6 +3171,7 @@ export async function handleBusiness(
         result,
         paymentMethod,
         paymentMethod === "Otro" ? paymentOther : "",
+        paymentProofKey,
         techSignatureKey,
         arrivedAt,
         leftAt,

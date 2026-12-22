@@ -1276,6 +1276,7 @@ export type VisitReport = {
   left_at?: string | null;
   payment_method?: string;
   payment_other?: string;
+  payment_proof_key?: string | null;
   tech_signature_key?: string | null;
   output_docx_key?: string | null;
 };
@@ -1453,6 +1454,7 @@ export function saveTicketReport(
     result?: string;
     paymentMethod?: string;
     paymentOther?: string;
+    paymentProofKey?: string | null;
     outputPdfKey?: string | null;
     submit?: boolean;
   },
