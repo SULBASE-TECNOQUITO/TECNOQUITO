@@ -755,6 +755,44 @@ export function receiveInventoryPrinters(token: string, input: {
   });
 }
 
+export type ImportInventoryPrinterItem = {
+  productId: string;
+  serial: string;
+  initialMeter?: number | null;
+  year?: number | null;
+  madeIn?: string | null;
+  features?: {
+    printer?: boolean;
+    fax?: boolean;
+    scanner?: boolean;
+    duplex?: boolean;
+    finisher?: boolean;
+    radf?: boolean;
+  };
+};
+
+export function checkInventorySerials(
+  token: string,
+  serials: string[],
+): Promise<{
+  existing: { serial: string; productId: string; inStock: boolean; retiredAt: string | null }[];
+}> {
+  return api("/v1/catalog/inventory?action=check-serials", token, {
+    method: "POST",
+    body: JSON.stringify({ serials }),
+  });
+}
+
+export function importInventoryPrinters(
+  token: string,
+  input: { id: string; items: ImportInventoryPrinterItem[] },
+): Promise<{ count: number }> {
+  return api<{ count: number }>("/v1/catalog/inventory?action=import-printers", token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export function loadCatalogProducts(
   token: string,
   options?: { fresh?: boolean },

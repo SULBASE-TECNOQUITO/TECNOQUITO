@@ -406,3 +406,107 @@ it("registers one documented checkout across models and rejects unavailable stoc
   expect(await env.DB.prepare("select in_stock from catalog_inventory_units where serial = 'BATCH-03'").first("in_stock")).toBe(1);
   expect(await env.DB.prepare("select id from equipment where serial = 'BATCH-03'").first()).toBeNull();
 });
+
+it("imports printers from excel packing list with optional supplier metadata", async () => {
+  const batchId = crypto.randomUUID();
+  const imported = await handleBusiness(
+    new Request("http://example.com/v1/catalog/inventory?action=import-printers", {
+      method: "POST",
+      body: JSON.stringify({
+        id: batchId,
+        items: [
+          {
+            productId: "im-c2500",
+            serial: "XLS-IMP-001",
+            initialMeter: 43625,
+            year: 2019,
+            madeIn: "THAILAND",
+            features: { printer: true, fax: false, scanner: true, duplex: true, finisher: true, radf: true },
+          },
+          {
+            productId: "im-c3000",
+            serial: "xls-imp-002",
+            initialMeter: 81674,
+            year: 2022,
+            madeIn: "JAPAN",
+          },
+        ],
+      }),
+    }),
+    env,
+    actor,
+  );
+  expect(imported?.status).toBe(200);
+  expect(await imported?.json()).toEqual({ count: 2 });
+
+  // Reintento idempotente
+  const retry = await handleBusiness(
+    new Request("http://example.com/v1/catalog/inventory?action=import-printers", {
+      method: "POST",
+      body: JSON.stringify({
+        id: batchId,
+        items: [{ productId: "im-c2500", serial: "XLS-IMP-001" }],
+      }),
+    }),
+    env,
+    actor,
+  );
+  expect(retry?.status).toBe(200);
+
+  const check = await handleBusiness(
+    new Request("http://example.com/v1/catalog/inventory?action=check-serials", {
+      method: "POST",
+      body: JSON.stringify({ serials: ["XLS-IMP-001", "XLS-NO-EXISTE"] }),
+    }),
+    env,
+    actor,
+  );
+  expect(check?.status).toBe(200);
+  expect(await check?.json()).toEqual({
+    existing: [{ serial: "XLS-IMP-001", productId: "im-c2500", inStock: true, retiredAt: null }],
+  });
+
+  const saved = await env.DB.prepare(
+    `select serial, product_id, in_stock, initial_meter, manufacture_year, made_in, features_json
+     from catalog_inventory_units where serial = 'XLS-IMP-001'`,
+  ).first<{
+    serial: string;
+    product_id: string;
+    in_stock: number;
+    initial_meter: number;
+    manufacture_year: number;
+    made_in: string;
+    features_json: string;
+  }>();
+  expect(saved).toMatchObject({
+    serial: "XLS-IMP-001",
+    product_id: "im-c2500",
+    in_stock: 1,
+    initial_meter: 43625,
+    manufacture_year: 2019,
+    made_in: "THAILAND",
+  });
+  expect(JSON.parse(saved!.features_json)).toEqual({
+    printer: true,
+    fax: false,
+    scanner: true,
+    duplex: true,
+    finisher: true,
+    radf: true,
+  });
+
+  // Otro lote con serie ya existente debe responder 409
+  const dup = await handleBusiness(
+    new Request("http://example.com/v1/catalog/inventory?action=import-printers", {
+      method: "POST",
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        items: [{ productId: "im-c2500", serial: "XLS-IMP-001" }],
+      }),
+    }),
+    env,
+    actor,
+  );
+  expect(dup?.status).toBe(409);
+  expect(await dup?.json()).toMatchObject({ error: expect.stringContaining("XLS-IMP-001") });
+});

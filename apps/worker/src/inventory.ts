@@ -56,10 +56,183 @@ async function receivePrinters(request: Request, db: D1Database, actorId: string
   return Response.json({ count: serials.length });
 }
 
+type ImportPrinterItem = {
+  productId: string;
+  serial: string;
+  initialMeter: number | null;
+  year: number | null;
+  madeIn: string | null;
+  featuresJson: string | null;
+};
+
+const FEATURE_KEYS = ["printer", "fax", "scanner", "duplex", "finisher", "radf"] as const;
+
+function parseFeatures(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, boolean> = {};
+  let hasAny = false;
+  for (const key of FEATURE_KEYS) {
+    if (typeof src[key] === "boolean") {
+      out[key] = src[key];
+      hasAny = true;
+    }
+  }
+  return hasAny ? JSON.stringify(out) : null;
+}
+
+async function checkSerials(request: Request, db: D1Database): Promise<Response> {
+  const body = await request.json<{ serials?: unknown }>().catch(() => null);
+  const rawList = Array.isArray(body?.serials) ? body.serials : [];
+  const serials = Array.from(
+    new Set(
+      rawList
+        .map((v) => code(v)?.toUpperCase())
+        .filter((v): v is string => Boolean(v)),
+    ),
+  ).slice(0, 500);
+  if (serials.length === 0) return Response.json({ existing: [] });
+  const { results } = await db.prepare(
+    `select serial, product_id, in_stock, retired_at
+     from catalog_inventory_units
+     where serial in (select value from json_each(?))`,
+  ).bind(JSON.stringify(serials)).all<{
+    serial: string;
+    product_id: string;
+    in_stock: number;
+    retired_at: string | null;
+  }>();
+  return Response.json({
+    existing: results.map((row) => ({
+      serial: row.serial,
+      productId: row.product_id,
+      inStock: row.in_stock === 1,
+      retiredAt: row.retired_at,
+    })),
+  });
+}
+
+async function importPrinters(request: Request, db: D1Database, actorId: string): Promise<Response> {
+  const body = await request.json<Record<string, unknown>>().catch(() => null);
+  const batchId = code(body?.id);
+  const rawItems = Array.isArray(body?.items) ? body.items : [];
+  if (!batchId || !/^[a-f0-9-]{36}$/.test(batchId) || rawItems.length < 1 || rawItems.length > 300) {
+    return Response.json({ error: "El lote debe contener entre 1 y 300 impresoras." }, { status: 400 });
+  }
+
+  const items: ImportPrinterItem[] = [];
+  const seenSerials = new Set<string>();
+  const productIds = new Set<string>();
+
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== "object") {
+      return Response.json({ error: "Fila de importación inválida." }, { status: 400 });
+    }
+    const row = entry as Record<string, unknown>;
+    const productId = code(row.productId);
+    const serial = code(row.serial)?.toUpperCase() ?? null;
+    if (!productId || !serial) {
+      return Response.json({ error: "Cada fila requiere modelo y número de serie." }, { status: 400 });
+    }
+    if (seenSerials.has(serial)) {
+      return Response.json({ error: `Serie repetida en el lote: ${serial}` }, { status: 400 });
+    }
+    seenSerials.add(serial);
+    productIds.add(productId);
+
+    let initialMeter: number | null = null;
+    if (row.initialMeter != null && row.initialMeter !== "") {
+      const n = typeof row.initialMeter === "number" ? row.initialMeter : Number(row.initialMeter);
+      if (!Number.isSafeInteger(n) || n < 0 || n > 50_000_000) {
+        return Response.json({ error: `Contador inicial inválido en serie ${serial}.` }, { status: 400 });
+      }
+      initialMeter = n;
+    }
+
+    let year: number | null = null;
+    if (row.year != null && row.year !== "") {
+      const y = typeof row.year === "number" ? row.year : Number(row.year);
+      if (!Number.isSafeInteger(y) || y < 1990 || y > 2100) {
+        return Response.json({ error: `Año inválido en serie ${serial}.` }, { status: 400 });
+      }
+      year = y;
+    }
+
+    const madeIn = row.madeIn == null ? null : code(row.madeIn)?.slice(0, 60) ?? null;
+    const featuresJson = parseFeatures(row.features);
+
+    items.push({ productId, serial, initialMeter, year, madeIn, featuresJson });
+  }
+
+  const validModels = await db.prepare(
+    `select id from catalog_products where category_id = 'impresoras' and id in (select value from json_each(?))`,
+  ).bind(JSON.stringify(Array.from(productIds))).all<{ id: string }>();
+  const validSet = new Set(validModels.results.map((r) => r.id));
+  const invalidModel = items.find((item) => !validSet.has(item.productId));
+  if (invalidModel) {
+    return Response.json({ error: `Modelo de impresora inválido: ${invalidModel.productId}` }, { status: 404 });
+  }
+
+  items.sort((a, b) => a.serial.localeCompare(b.serial));
+  const prefix = `excel:${batchId}:`;
+
+  try {
+    const existingBatch = await db.prepare(
+      `select count(*) as n from catalog_inventory_movements where id glob ?`,
+    ).bind(`${prefix}*`).first<{ n: number }>();
+
+    if ((existingBatch?.n ?? 0) === 0) {
+      const insertStatements = items.map((item, idx) =>
+        db.prepare(
+          `insert into catalog_inventory_movements (id, product_id, actor_id, direction, quantity, serial)
+           values (?, ?, ?, 1, 1, ?)`,
+        ).bind(`${prefix}${String(idx).padStart(3, "0")}`, item.productId, actorId, item.serial),
+      );
+      await db.batch(insertStatements);
+
+      const metaStatements = items
+        .filter((item) => item.initialMeter != null || item.year != null || item.madeIn != null || item.featuresJson != null)
+        .map((item) =>
+          db.prepare(
+            `update catalog_inventory_units
+             set initial_meter = coalesce(?, initial_meter),
+                 manufacture_year = coalesce(?, manufacture_year),
+                 made_in = coalesce(?, made_in),
+                 features_json = coalesce(?, features_json)
+             where serial = ?`,
+          ).bind(item.initialMeter, item.year, item.madeIn, item.featuresJson, item.serial),
+        );
+      if (metaStatements.length > 0) await db.batch(metaStatements);
+    }
+  } catch (error) {
+    if (!String(error).includes("inventory_serial_conflict")) throw error;
+    const allSerials = JSON.stringify(items.map((i) => i.serial));
+    const conflicts = await db.prepare(
+      `select serial from catalog_inventory_units
+       where serial in (select value from json_each(?))
+       order by serial`,
+    ).bind(allSerials).all<{ serial: string }>();
+    const conflictingSerials = conflicts.results.map((row) => row.serial).join(", ");
+    return Response.json({
+      error: conflictingSerials
+        ? `Series que ya existen en inventario o están asignadas: ${conflictingSerials}.`
+        : "Hay series en conflicto. Revisa el archivo y vuelve a intentar.",
+    }, { status: 409 });
+  }
+
+  return Response.json({ count: items.length });
+}
+
 export async function handleInventory(request: Request, db: D1Database, actorId: string): Promise<Response> {
   const url = new URL(request.url);
   if (request.method === "POST" && url.searchParams.get("action") === "receive-printers") {
     return receivePrinters(request, db, actorId);
+  }
+  if (request.method === "POST" && url.searchParams.get("action") === "check-serials") {
+    return checkSerials(request, db);
+  }
+  if (request.method === "POST" && url.searchParams.get("action") === "import-printers") {
+    return importPrinters(request, db, actorId);
   }
   if (request.method === "GET") {
     if (url.searchParams.get("action") === "stock-serials") {
