@@ -62,6 +62,12 @@ it("assigns a rental that appears at once in the client equipment without a conf
   expect((await call("", { ...rental, endsOn: addDaysKey(today, 10) }))?.status).toBe(400);
   const created = await call("", rental);
   expect(created?.status).toBe(201);
+  const clientNotif = await env.DB.prepare(
+    `select kind, title, body from notifications where user_id = 'rental-client' and kind = 'printer_assigned'`,
+  ).first<{ kind: string; title: string; body: string }>();
+  expect(clientNotif?.kind).toBe("printer_assigned");
+  expect(clientNotif?.title).toContain("Impresora asignada");
+  expect(clientNotif?.body).toContain(serial);
   const { id } = await created!.json<{ id: string }>();
   expect((await call("", rental))?.status).toBe(200);
   expect((await call("", { ...rental, endsOn: "2027-01-15" }))?.status).toBe(400);

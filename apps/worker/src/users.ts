@@ -281,6 +281,9 @@ export async function getMe(env: Env, request: Request): Promise<Response> {
     row.terms_version !== terms.version ||
     (row.role === "technician" && !row.location_consent_at);
 
+  const requiresPhone = row.role === "client" && !row.phone?.trim();
+  const pendingCompanyLink = row.role === "client" && !company;
+
   return json(200, {
     id: row.id,
     name: row.name,
@@ -296,6 +299,8 @@ export async function getMe(env: Env, request: Request): Promise<Response> {
     locationConsentAt: row.location_consent_at,
     currentTermsVersion: terms.version,
     requiresTermsAcceptance,
+    requiresPhone,
+    pendingCompanyLink,
   });
 }
 
@@ -408,7 +413,17 @@ export async function changeMyPassword(env: Env, request: Request): Promise<Resp
   const currentPassword = body?.currentPassword ?? "";
   const newPassword = body?.newPassword ?? "";
   if (currentPassword.length < 1) return json(400, { error: "Introduce tu contraseña actual" });
-  if (newPassword.length < 8) return json(400, { error: "La nueva contraseña debe tener al menos 8 caracteres" });
+  if (
+    newPassword.length < 8 ||
+    !/\d/.test(newPassword) ||
+    !/[A-Z]/.test(newPassword) ||
+    !/[a-z]/.test(newPassword) ||
+    !/[^A-Za-z0-9]/.test(newPassword)
+  ) {
+    return json(400, {
+      error: "La nueva contraseña debe tener al menos 8 caracteres, 1 número, 1 mayúscula, 1 minúscula y 1 carácter especial",
+    });
+  }
   if (newPassword === currentPassword) return json(400, { error: "La nueva contraseña debe ser distinta" });
 
   const auth = createAuth(env);

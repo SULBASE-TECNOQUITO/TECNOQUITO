@@ -1,6 +1,56 @@
 import { forbid, type Actor } from "./authz";
 import { operationalRetire, retireEligibility } from "./operational-retire";
 import { checkoutDetail, checkoutStock, savePrinterCheckout } from "./printer-checkout";
+import { notifyUsers } from "./push";
+
+async function notifyPrinterAssignment(
+  env: Env,
+  opts: { companyId: string; kind: "rent" | "sale"; serials: string[] },
+): Promise<void> {
+  try {
+    const [company, supervisors, clients] = await Promise.all([
+      env.DB.prepare(`select name from companies where id = ?`).bind(opts.companyId).first<{ name: string }>(),
+      env.DB.prepare(`select id from "user" where role = 'supervisor' and active = 1`).all<{ id: string }>(),
+      env.DB.prepare(
+        `select cu.user_id as id
+         from company_users cu
+         join "user" u on u.id = cu.user_id
+         where cu.company_id = ? and u.role = 'client' and u.active = 1`,
+      )
+        .bind(opts.companyId)
+        .all<{ id: string }>(),
+    ]);
+    const recipients = [
+      ...new Set([
+        ...(supervisors.results ?? []).map((r) => r.id),
+        ...(clients.results ?? []).map((r) => r.id),
+      ]),
+    ];
+    if (recipients.length === 0) return;
+
+    const kindLabel = opts.kind === "sale" ? "Compra" : "Renta";
+    const count = opts.serials.length;
+    const title = count === 1 ? `Impresora asignada (${kindLabel})` : `${count} impresoras asignadas (${kindLabel})`;
+    const companyName = company?.name || "cliente";
+    const body =
+      count === 1
+        ? `Serie ${opts.serials[0]} asignada a ${companyName}.`
+        : `Se asignaron ${count} impresoras a ${companyName}.`;
+    const now = new Date().toISOString();
+
+    await env.DB.batch(
+      recipients.map((userId) =>
+        env.DB.prepare(
+          `insert into notifications (id, user_id, kind, title, body, ticket_id, created_at)
+           values (?, ?, 'printer_assigned', ?, ?, null, ?)`,
+        ).bind(crypto.randomUUID(), userId, title, body, now),
+      ),
+    );
+    await notifyUsers(env, recipients, title, body);
+  } catch {
+    // La notificación no debe abortar una asignación ya confirmada.
+  }
+}
 
 /** Fecha de hoy en Bogotá (UTC-5, sin horario de verano) como AAAA-MM-DD. */
 function bogotaDateKey() {
@@ -552,10 +602,14 @@ export async function handlePrinterRentals(request: Request, env: Env, actor: Ac
     return Response.json({ error: "Ingresa el número y adjunta el PDF de la factura o contrato." }, { status: 400 });
   }
   if (batchCheckout && typeof checkoutId === "string") {
-    return savePrinterCheckout(env, {
+    const res = await savePrinterCheckout(env, {
       id: checkoutId, actorId: actor.id, companyId, locationId, kind, startsOn, endsOn,
       documentNumber, documentKey, serials,
     });
+    if (res.status === 201) {
+      await notifyPrinterAssignment(env, { companyId, kind, serials });
+    }
+    return res;
   }
   // El cliente no confirma nada: la asignación crea de una vez su equipo en Mis equipos.
   const rentalId = crypto.randomUUID();
@@ -582,7 +636,10 @@ export async function handlePrinterRentals(request: Request, env: Env, actor: Ac
     db.prepare("select id from printer_rentals where id = ? and equipment_id is not null").bind(rentalId),
   ]);
   const assignment = created?.results[0];
-  if (assignment) return Response.json(assignment, { status: 201 });
+  if (assignment) {
+    await notifyPrinterAssignment(env, { companyId, kind, serials: [normalizedSerial] });
+    return Response.json(assignment, { status: 201 });
+  }
   const previous = await db.prepare(`select r.id from printer_rentals r
     where r.serial = ? and r.returned_at is null and r.location_id is ? and r.company_id = ? and (r.kind = 'sale' or r.starts_on = ?)
       and r.ends_on is ? and r.assigned_by = ? and r.kind = ? and r.document_number = ? and r.document_key = ?`)

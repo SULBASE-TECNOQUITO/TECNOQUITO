@@ -5,8 +5,9 @@ GOOGLE_CLIENT_SECRET=
 MICROSOFT_CLIENT_ID=
 MICROSOFT_CLIENT_SECRET=
 # MICROSOFT_TENANT_ID=common
-# Vacío desactiva Turnstile en local. En producción: secreto real del widget.
+# Vacío desactiva Turnstile en local. El captcha se exige solo si están el secreto y la site key.
 TURNSTILE_SECRET=
+TURNSTILE_SITE_KEY=
 # Resend (opcional en local). Sin clave solo se guarda en outbox.
 RESEND_API_KEY=
 RESEND_FROM=TecnoQuito <onboarding@resend.dev>

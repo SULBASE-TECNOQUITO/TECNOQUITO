@@ -17,6 +17,7 @@ import {
   loadMe,
   loadOrgHq,
   mediaObjectUrl,
+  requestEmailChange,
   saveOrgHq,
   setMyNotifications,
   setUserImage,
@@ -38,6 +39,7 @@ import {
   validateNationalPhone,
 } from "./phone-countries";
 import { OfficeTeamPanel } from "./office-team-panel";
+import { evaluatePassword, FieldError, PasswordField, PasswordStrengthPanel } from "./password-rules";
 import { OfficeTermsPanel } from "./office-terms-panel";
 import { PhoneField } from "./phone-field";
 import { pickPhoto as selectPhoto, photoPreviewUri, releasePhotoPreview, type PickedPhoto } from "./pick-media";
@@ -46,7 +48,7 @@ import { SentSuccessOverlay } from "./sent-success";
 import { SignaturePad } from "./signature-pad";
 import { cardShadow, radius, space, stitch, type } from "./theme";
 
-type Panel = "none" | "edit" | "password" | "invite" | "signature" | "team" | "terms";
+type Panel = "none" | "edit" | "password" | "email" | "invite" | "signature" | "team" | "terms";
 
 type IconName = ComponentProps<typeof Icon>["name"];
 
@@ -129,6 +131,14 @@ export function ProfileScreen({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [newPasswordFocused, setNewPasswordFocused] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState<{ new?: boolean; confirm?: boolean }>({});
+  const [passwordSubmitted, setPasswordSubmitted] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailChangeMessage, setEmailChangeMessage] = useState("");
 
   const [inviteFirstName, setInviteFirstName] = useState("");
   const [inviteLastName, setInviteLastName] = useState("");
@@ -309,6 +319,14 @@ export function ProfileScreen({
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
+    setShowCurrentPassword(false);
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
+    setNewPasswordFocused(false);
+    setPasswordTouched({});
+    setPasswordSubmitted(false);
+    setNewEmail("");
+    setEmailChangeMessage("");
     setInviteFirstName("");
     setInviteLastName("");
     setInviteEmail("");
@@ -501,23 +519,69 @@ export function ProfileScreen({
     }
   }
 
+  const evalNewPwd = evaluatePassword(newPassword);
+  const newPasswordError =
+    (passwordTouched.new || passwordSubmitted) && !evalNewPwd.allPassed ? evalNewPwd.firstMissingMessage : null;
+  const confirmPasswordError =
+    (passwordTouched.confirm || passwordSubmitted) && confirmPassword !== newPassword
+      ? "Las contraseñas no coinciden."
+      : null;
+
   async function savePassword() {
     const token = await readToken();
     if (!token) return;
-    if (newPassword !== confirmPassword) {
-      setError("La nueva contraseña y su confirmación no coinciden");
+    setPasswordSubmitted(true);
+    setError("");
+    if (!currentPassword.trim()) {
+      setError("Introduce tu contraseña actual");
+      return;
+    }
+    if (!evalNewPwd.allPassed || newPassword !== confirmPassword) {
       return;
     }
     setBusy(true);
-    setError("");
     try {
       await changeMyPassword(token, { currentPassword, newPassword });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
+      setNewPasswordFocused(false);
+      setPasswordTouched({});
+      setPasswordSubmitted(false);
       setPanel("none");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo cambiar la contraseña");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEmailChange() {
+    const token = await readToken();
+    if (!token || !me) return;
+    const trimmed = newEmail.trim().toLowerCase();
+    setError("");
+    setEmailChangeMessage("");
+    if (!trimmed.includes("@") || !trimmed.includes(".")) {
+      setError("Escribe un correo electrónico válido.");
+      return;
+    }
+    if (trimmed === me.email.trim().toLowerCase()) {
+      setError("El nuevo correo debe ser distinto al actual.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await requestEmailChange(token, trimmed);
+      setEmailChangeMessage(
+        `Enviamos un enlace de confirmación a ${trimmed}. Ábrelo para completar el cambio de correo.`,
+      );
+      setNewEmail("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo solicitar el cambio de correo");
     } finally {
       setBusy(false);
     }
@@ -719,33 +783,75 @@ export function ProfileScreen({
         </Card>
       ) : null}
 
+      {panel === "email" ? (
+        <Card>
+          <Text style={styles.sectionTitle}>Cambiar correo</Text>
+          <Text style={styles.help}>
+            Enviaremos un enlace de verificación a tu nuevo correo. Tu correo actual ({me?.email}) seguirá activo hasta
+            que lo confirmes.
+          </Text>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            placeholder="Nuevo correo electrónico"
+            placeholderTextColor={stitch.secondary}
+            value={newEmail}
+            onChangeText={setNewEmail}
+            style={styles.input}
+          />
+          {emailChangeMessage ? <Text style={styles.help}>{emailChangeMessage}</Text> : null}
+          <View style={styles.actions}>
+            <OutlineButton title="Cerrar" onPress={() => void closePanel()} />
+            <PrimaryButton
+              title={busy ? "Enviando…" : "Enviar confirmación"}
+              onPress={() => void saveEmailChange()}
+              disabled={busy}
+            />
+          </View>
+        </Card>
+      ) : null}
+
       {panel === "password" ? (
         <Card>
           <Text style={styles.sectionTitle}>Cambiar contraseña</Text>
-          <TextInput
-            placeholder="Contraseña actual"
-            placeholderTextColor={stitch.secondary}
-            secureTextEntry
+          <PasswordField
             value={currentPassword}
             onChangeText={setCurrentPassword}
-            style={styles.input}
+            placeholder="Contraseña actual"
+            visible={showCurrentPassword}
+            onToggleVisible={() => setShowCurrentPassword((v) => !v)}
+            toggleLabel={showCurrentPassword ? "Ocultar contraseña actual" : "Mostrar contraseña actual"}
           />
-          <TextInput
-            placeholder="Nueva contraseña"
-            placeholderTextColor={stitch.secondary}
-            secureTextEntry
-            value={newPassword}
-            onChangeText={setNewPassword}
-            style={styles.input}
-          />
-          <TextInput
-            placeholder="Confirmar nueva contraseña"
-            placeholderTextColor={stitch.secondary}
-            secureTextEntry
+          <View style={styles.passwordAnchor}>
+            <PasswordStrengthPanel password={newPassword} visible={newPasswordFocused} />
+            <PasswordField
+              value={newPassword}
+              onChangeText={setNewPassword}
+              placeholder="Nueva contraseña"
+              visible={showNewPassword}
+              onToggleVisible={() => setShowNewPassword((v) => !v)}
+              toggleLabel={showNewPassword ? "Ocultar nueva contraseña" : "Mostrar nueva contraseña"}
+              hasError={Boolean(newPasswordError)}
+              onFocus={() => setNewPasswordFocused(true)}
+              onBlur={() => {
+                setNewPasswordFocused(false);
+                setPasswordTouched((prev) => ({ ...prev, new: true }));
+              }}
+            />
+          </View>
+          <FieldError message={newPasswordError} />
+          <PasswordField
             value={confirmPassword}
             onChangeText={setConfirmPassword}
-            style={styles.input}
+            placeholder="Confirmar nueva contraseña"
+            visible={showConfirmPassword}
+            onToggleVisible={() => setShowConfirmPassword((v) => !v)}
+            toggleLabel={showConfirmPassword ? "Ocultar confirmación" : "Mostrar confirmación"}
+            hasError={Boolean(confirmPasswordError)}
+            onBlur={() => setPasswordTouched((prev) => ({ ...prev, confirm: true }))}
           />
+          <FieldError message={confirmPasswordError} />
           <View style={styles.actions}>
             <OutlineButton title="Cancelar" onPress={() => void closePanel()} />
             <PrimaryButton title={busy ? "Guardando…" : "Actualizar"} onPress={() => void savePassword()} disabled={busy} />
@@ -872,6 +978,7 @@ export function ProfileScreen({
                 }}
               />
             ) : null}
+            <ProfileRow icon="email" label="Cambiar correo" onPress={() => setPanel("email")} />
             <ProfileRow icon="lock" label="Cambiar contraseña" onPress={() => setPanel("password")} last />
           </Card>
 
@@ -1042,5 +1149,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: stitch.outlineVariant,
   },
+  passwordAnchor: { width: "100%", position: "relative", zIndex: 50 },
   error: { ...type.bodyMd, color: stitch.error },
 });

@@ -39,23 +39,76 @@ async function api<T>(path: string, token: string | null, init?: RequestInit): P
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-export async function signIn(email: string, password: string): Promise<string> {
+function authJsonHeaders(captchaToken?: string): Record<string, string> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (apiUrl()) headers.origin = apiUrl();
+  if (captchaToken) headers["x-captcha-response"] = captchaToken;
+  return headers;
+}
+
+export async function signIn(email: string, password: string, captchaToken?: string): Promise<string> {
+  const headers = authJsonHeaders(captchaToken);
   const response = await fetch(`${apiUrl()}/api/auth/sign-in/email`, {
     method: "POST",
     headers,
     body: JSON.stringify({ email, password }),
   });
-  if (!response.ok) throw new Error("Correo o clave incorrectos");
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { code?: string; message?: string; error?: string } | null;
+    const code = body?.code || body?.error || "";
+    const message = (body?.message || "").toLowerCase();
+    if (code === "EMAIL_NOT_VERIFIED" || message.includes("email not verified") || message.includes("not verified")) {
+      throw new Error("Debes verificar tu correo antes de iniciar sesión. Revisa tu bandeja de entrada.");
+    }
+    if (code === "MISSING_RESPONSE" || message.includes("captcha")) {
+      throw new Error("Completa la verificación anti-bots e inténtalo de nuevo.");
+    }
+    throw new Error("Correo o clave incorrectos");
+  }
   const token = response.headers.get("set-auth-token");
   if (!token) throw new Error("El servidor no entregó la sesión");
   return token;
 }
 
-export async function requestPasswordReset(email: string): Promise<void> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (apiUrl()) headers.origin = apiUrl();
+export async function signUp(input: {
+  name: string;
+  email: string;
+  password: string;
+  captchaToken?: string;
+}): Promise<void> {
+  const headers = authJsonHeaders(input.captchaToken);
+  const callbackURL = `${apiUrl() || (typeof window !== "undefined" ? window.location.origin : "")}/oauth-callback`;
+  const response = await fetch(`${apiUrl()}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      name: input.name,
+      email: input.email,
+      password: input.password,
+      callbackURL,
+    }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { code?: string; message?: string; error?: string } | null;
+    const code = body?.code || body?.error || "";
+    const message = (body?.message || "").toLowerCase();
+    if (
+      response.status === 422 ||
+      code === "USER_ALREADY_EXISTS" ||
+      message.includes("already exists") ||
+      message.includes("already registered")
+    ) {
+      return;
+    }
+    if (code === "MISSING_RESPONSE" || message.includes("captcha")) {
+      throw new Error("Completa la verificación anti-bots e inténtalo de nuevo.");
+    }
+    throw new Error(body?.message || body?.error || "No se pudo crear la cuenta");
+  }
+}
+
+export async function requestPasswordReset(email: string, captchaToken?: string): Promise<void> {
+  const headers = authJsonHeaders(captchaToken);
   const response = await fetch(`${apiUrl()}/api/auth/request-password-reset`, {
     method: "POST",
     headers,
@@ -93,6 +146,8 @@ export type Me = {
   locationConsentAt?: string | null;
   currentTermsVersion?: string;
   requiresTermsAcceptance?: boolean;
+  requiresPhone?: boolean;
+  pendingCompanyLink?: boolean;
 };
 
 export type TermsDoc = {
@@ -155,6 +210,14 @@ export function changeMyPassword(
   return api("/v1/me/password", token, { method: "POST", body: JSON.stringify(body) });
 }
 
+export async function requestEmailChange(token: string, newEmail: string): Promise<void> {
+  const callbackURL = `${apiUrl() || (typeof window !== "undefined" ? window.location.origin : "")}/?emailChanged=1`;
+  await api("/api/auth/change-email", token, {
+    method: "POST",
+    body: JSON.stringify({ newEmail, callbackURL }),
+  });
+}
+
 export function setMyNotifications(
   token: string,
   body: { enabled: boolean; token?: string; platform?: string },
@@ -188,6 +251,34 @@ const roleHome: Record<string, string> = {
 
 export function homeFor(role: string): string {
   return roleHome[role] ?? "/";
+}
+
+export function createMyCompany(
+  token: string,
+  body: {
+    companyType: "natural" | "juridica";
+    name: string;
+    ruc: string;
+    provinceId: string;
+    cantonId: string;
+    address: string;
+    locationLabel?: string;
+  },
+): Promise<{
+  company: { id: string; name: string; ruc: string; company_type: "natural" | "juridica" };
+  locationId: string;
+}> {
+  return api("/v1/onboarding/company", token, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function postAuthRoute(
+  me: Pick<Me, "requiresTermsAcceptance" | "requiresPhone" | "pendingCompanyLink"> | null | undefined,
+  role: string,
+): string {
+  if (me?.requiresTermsAcceptance) return "/terms";
+  if (me?.requiresPhone) return "/complete-phone";
+  if (me?.pendingCompanyLink) return "/setup-company";
+  return homeFor(role);
 }
 
 const roleLabel: Record<string, string> = {

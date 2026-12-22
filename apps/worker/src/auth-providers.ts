@@ -17,10 +17,20 @@ export function microsoftSocialProvider(env: Env) {
   return { clientId, clientSecret, tenantId } as const;
 }
 
+export function turnstileSiteKey(env: Env): string {
+  return trimSecret(env.TURNSTILE_SITE_KEY);
+}
+
+export function turnstileEnabled(env: Env): boolean {
+  return Boolean(trimSecret(env.TURNSTILE_SECRET) && turnstileSiteKey(env));
+}
+
 export function authProvidersPublic(env: Env) {
+  const siteKey = turnstileEnabled(env) ? turnstileSiteKey(env) : "";
   return {
     google: Boolean(googleSocialProvider(env)),
     microsoft: Boolean(microsoftSocialProvider(env)),
+    turnstileSiteKey: siteKey || null,
   };
 }
 

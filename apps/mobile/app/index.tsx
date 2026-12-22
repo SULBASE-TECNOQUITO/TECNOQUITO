@@ -12,13 +12,14 @@ import {
   View,
   StyleSheet,
 } from "react-native";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Link, router } from "expo-router";
-import { homeFor, isAuthError, loadMe, loadSession, signIn } from "../src/api";
+import { MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
+import { Link, router, useLocalSearchParams } from "expo-router";
+import { isAuthError, loadMe, loadSession, postAuthRoute, signIn } from "../src/api";
 import { clearToken, readToken, rememberProfile, saveToken } from "../src/session";
 import { BrandBoot, markBrandBootShown } from "../src/brand-boot";
 import { GoogleSignInButton } from "../src/google-sign-in-button";
 import { MicrosoftSignInButton } from "../src/microsoft-sign-in-button";
+import { TurnstileWidget, useTurnstileSiteKey } from "../src/turnstile-widget";
 
 const RED = "#e60012";
 const RED_DEEP = "#b7000c";
@@ -51,6 +52,12 @@ function defaultInstallPlatform(): "ios" | "android" {
 }
 
 export default function Login() {
+  const params = useLocalSearchParams<{ emailChanged?: string | string[] }>();
+  const emailChanged =
+    (Array.isArray(params.emailChanged) ? params.emailChanged[0] : params.emailChanged) === "1";
+  const turnstileSiteKey = useTurnstileSiteKey();
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -129,7 +136,7 @@ export default function Login() {
         rememberProfile(session);
         const me = await loadMe(token).catch(() => null);
         if (cancelled) return;
-        router.replace((me?.requiresTermsAcceptance ? "/terms" : homeFor(session.role)) as "/");
+        router.replace(postAuthRoute(me, session.role) as "/");
       } catch (err) {
         // Solo se borra la sesión si el servidor dice que ya no vale; sin red se conserva.
         if (isAuthError(err)) await clearToken();
@@ -187,17 +194,23 @@ export default function Login() {
     const session = await loadSession(token);
     rememberProfile(session);
     const me = await loadMe(token).catch(() => null);
-    router.replace((me?.requiresTermsAcceptance ? "/terms" : homeFor(session.role)) as "/");
+    router.replace(postAuthRoute(me, session.role) as "/");
   }
 
   async function submit() {
     setError("");
+    if (turnstileSiteKey && !captchaToken) {
+      setError("Completa la verificación anti-bots e inténtalo de nuevo.");
+      return;
+    }
     setBusy(true);
     try {
-      const token = await signIn(email.trim(), password);
+      const token = await signIn(email.trim(), password, captchaToken || undefined);
       await finishSignIn(token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo entrar");
+      setCaptchaToken("");
+      setCaptchaReset((value) => value + 1);
     } finally {
       setBusy(false);
     }
@@ -240,6 +253,9 @@ export default function Login() {
           <View style={styles.center}>
             <Image source={require("../assets/logo-tecnoquito.png")} style={styles.logo} resizeMode="contain" />
             <View style={styles.form}>
+              {emailChanged ? (
+                <Text style={styles.notice}>Tu correo fue actualizado. Inicia sesión con tu nuevo correo si hace falta.</Text>
+              ) : null}
               <TextInput
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -266,10 +282,16 @@ export default function Login() {
                   style={styles.eye}
                   accessibilityLabel={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
                 >
-                  <Text style={styles.eyeText}>{showPassword ? "🙈" : "👁"}</Text>
+                  <MaterialIcons name={showPassword ? "visibility-off" : "visibility"} size={22} color={MUTED} />
                 </Pressable>
               </View>
               {error ? <Text style={styles.error}>{error}</Text> : null}
+              <TurnstileWidget
+                siteKey={turnstileSiteKey}
+                action="login"
+                resetKey={captchaReset}
+                onToken={setCaptchaToken}
+              />
               <Pressable
                 onPress={() => void submit()}
                 disabled={busy}
@@ -285,6 +307,9 @@ export default function Login() {
               <MicrosoftSignInButton disabled={busy} onError={(message) => setError(message)} />
               <Link href="/forgot-password" style={styles.link}>
                 ¿Olvidaste tu contraseña?
+              </Link>
+              <Link href="/sign-up" style={styles.link}>
+                Crear cuenta
               </Link>
             </View>
 
@@ -377,6 +402,7 @@ const styles = StyleSheet.create({
   password: { paddingRight: 48 },
   eye: { position: "absolute", right: 12, top: 14 },
   eyeText: { fontSize: 18, color: MUTED },
+  notice: { color: "#16a34a", fontSize: 13, fontWeight: "600", textAlign: "center", marginBottom: 4 },
   error: { color: RED_DEEP, fontSize: 13, fontWeight: "600", textAlign: "center" },
   button: {
     marginTop: 4,

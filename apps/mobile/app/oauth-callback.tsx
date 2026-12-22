@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { homeFor, isAuthError, loadMe, loadSession } from "../src/api";
+import { isAuthError, loadMe, loadSession, postAuthRoute } from "../src/api";
 import { EmptyPanda } from "../src/empty-panda";
 import { bearerFromOAuthSession } from "../src/google-sign-in";
 import { clearToken, rememberProfile, saveToken } from "../src/session";
@@ -24,7 +24,7 @@ export default function OAuthCallback() {
         const session = await loadSession(token);
         rememberProfile(session);
         const me = await loadMe(token).catch(() => null);
-        router.replace((me?.requiresTermsAcceptance ? "/terms" : homeFor(session.role)) as "/");
+        router.replace(postAuthRoute(me, session.role) as "/");
       } catch (err) {
         if (isAuthError(err)) await clearToken();
         setError(err instanceof Error ? err.message : "No se pudo entrar");

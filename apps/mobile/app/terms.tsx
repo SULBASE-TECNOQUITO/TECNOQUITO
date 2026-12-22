@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { acceptMyTerms, homeFor, loadMe, loadTerms, type Me } from "../src/api";
+import { acceptMyTerms, loadMe, loadTerms, postAuthRoute, type Me } from "../src/api";
 import { clearToken, readToken } from "../src/session";
 import { Card, OutlineButton, PrimaryButton, Screen } from "../src/chrome";
 import { radius, space, stitch } from "../src/theme";
@@ -28,7 +28,7 @@ export default function TermsAcceptance() {
         const [profile, terms] = await Promise.all([loadMe(token), loadTerms(token)]);
         if (cancelled) return;
         if (!profile.requiresTermsAcceptance) {
-          router.replace(homeFor(profile.role) as "/");
+          router.replace(postAuthRoute(profile, profile.role) as "/");
           return;
         }
         setMe(profile);
@@ -62,7 +62,7 @@ export default function TermsAcceptance() {
         acceptTerms: true,
         ...(isTech ? { acceptLocation: true } : {}),
       });
-      router.replace(homeFor(me.role) as "/");
+      router.replace(postAuthRoute({ ...me, requiresTermsAcceptance: false }, me.role) as "/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar la aceptación");
     } finally {

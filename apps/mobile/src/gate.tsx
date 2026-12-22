@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { homeFor, isAuthError, loadSession } from "./api";
+import { homeFor, isAuthError, loadMe, loadSession, postAuthRoute } from "./api";
 import { BrandBoot, hasBrandBootShown } from "./brand-boot";
 import { clearToken, currentProfile, readToken, rememberProfile } from "./session";
 import { stitch } from "./theme";
@@ -9,7 +9,8 @@ import { stitch } from "./theme";
 const MIN_BOOT_MS = 700;
 
 export function RoleGate({ allow, children }: { allow: string; children: ReactNode }) {
-  const cachedMatch = currentProfile()?.role === allow;
+  // Para clientes, esperamos a loadMe antes de mostrar /client para evitar parpadeo si falta completar perfil.
+  const cachedMatch = allow !== "client" && currentProfile()?.role === allow;
   const [sessionReady, setSessionReady] = useState(cachedMatch);
   const [showBoot, setShowBoot] = useState(!cachedMatch);
   const bootOpacity = useRef(new Animated.Value(1)).current;
@@ -28,6 +29,14 @@ export function RoleGate({ allow, children }: { allow: string; children: ReactNo
         if (session.role !== allow) {
           router.replace(homeFor(session.role) as "/");
           return;
+        }
+        if (allow === "client") {
+          const me = await loadMe(token).catch(() => null);
+          const next = postAuthRoute(me, session.role);
+          if (next !== "/client") {
+            router.replace(next as "/");
+            return;
+          }
         }
         setSessionReady(true);
       } catch (err) {

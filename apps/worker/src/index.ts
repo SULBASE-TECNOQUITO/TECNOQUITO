@@ -3,6 +3,7 @@ import { authProvidersPublic } from "./auth-providers";
 import { createAuth } from "./auth";
 import { handleBusiness } from "./business";
 import { handleMcp } from "./mcp";
+import { createOnboardingCompany } from "./onboarding";
 import {
   acceptMyTerms,
   bootstrapSupervisor,
@@ -108,6 +109,12 @@ async function handleRequest(request: Request, env: Env, ctx: ExecutionContext):
 
     if (request.method === "POST" && url.pathname === "/v1/me/terms") {
       const response = await acceptMyTerms(env, request);
+      log({ requestId, route: url.pathname, status: response.status });
+      return response;
+    }
+
+    if (request.method === "POST" && url.pathname === "/v1/onboarding/company") {
+      const response = await createOnboardingCompany(env, request);
       log({ requestId, route: url.pathname, status: response.status });
       return response;
     }

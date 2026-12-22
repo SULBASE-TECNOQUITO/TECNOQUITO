@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Verificación</title>
+    <style>
+      html, body { margin: 0; background: transparent; }
+      #widget { display: flex; justify-content: center; }
+    </style>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+  </head>
+  <body>
+    <div id="widget"></div>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const sitekey = params.get("sitekey") || "";
+      const action = params.get("action") || "login";
+      function send(token) {
+        const payload = JSON.stringify({ type: "tq-turnstile", token: token || "" });
+        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(payload);
+        if (window.parent && window.parent !== window) window.parent.postMessage(payload, "*");
+      }
+      function boot() {
+        if (!sitekey || !window.turnstile) {
+          setTimeout(boot, 40);
+          return;
+        }
+        window.turnstile.render("#widget", {
+          sitekey: sitekey,
+          action: action,
+          callback: send,
+          "expired-callback": function () { send(""); },
+          "error-callback": function () { send(""); },
+        });
+      }
+      boot();
+    </script>
+  </body>
+</html>

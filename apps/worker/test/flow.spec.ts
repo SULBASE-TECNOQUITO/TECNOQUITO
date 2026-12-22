@@ -16,7 +16,7 @@ async function supervisorCookie(): Promise<string> {
     new Request(`${origin}/v1/setup`, {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify({ email: "oficina@example.com", name: "Oficina", password: "clave-segura" }),
+      body: JSON.stringify({ email: "oficina@example.com", name: "Oficina", password: "ClaveSegura1!" }),
     }),
   );
   expect([201, 409]).toContain(setup.status);
@@ -24,7 +24,7 @@ async function supervisorCookie(): Promise<string> {
     new Request(`${origin}/api/auth/sign-in/email`, {
       method: "POST",
       headers: headers(),
-      body: JSON.stringify({ email: "oficina@example.com", password: "clave-segura" }),
+      body: JSON.stringify({ email: "oficina@example.com", password: "ClaveSegura1!" }),
     }),
   );
   expect(signed.status).toBe(200);
@@ -164,11 +164,20 @@ describe("flujo de negocio", () => {
     expect(next.name).toBe("Oficina Actualizada");
     expect(next.phone).toBe("0999999999");
 
+    const weakPassword = await exports.default.fetch(
+      new Request(`${origin}/v1/me/password`, {
+        method: "POST",
+        headers: headers({ cookie }),
+        body: JSON.stringify({ currentPassword: "ClaveSegura1!", newPassword: "clave-nueva1" }),
+      }),
+    );
+    expect(weakPassword.status).toBe(400);
+
     const password = await exports.default.fetch(
       new Request(`${origin}/v1/me/password`, {
         method: "POST",
         headers: headers({ cookie }),
-        body: JSON.stringify({ currentPassword: "clave-segura", newPassword: "clave-nueva1" }),
+        body: JSON.stringify({ currentPassword: "ClaveSegura1!", newPassword: "ClaveNueva1!" }),
       }),
     );
     expect(password.status).toBe(200);
@@ -177,7 +186,7 @@ describe("flujo de negocio", () => {
       new Request(`${origin}/v1/me/password`, {
         method: "POST",
         headers: headers({ cookie }),
-        body: JSON.stringify({ currentPassword: "clave-nueva1", newPassword: "clave-segura" }),
+        body: JSON.stringify({ currentPassword: "ClaveNueva1!", newPassword: "ClaveSegura1!" }),
       }),
     );
     expect(back.status).toBe(200);
