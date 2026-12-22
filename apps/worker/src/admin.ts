@@ -192,7 +192,7 @@ export async function handleAdmin(request: Request, env: Env): Promise<Response 
     const oldEmail = user.email;
     const now = new Date().toISOString();
     await env.DB.batch([
-      env.DB.prepare(`update "user" set email = ?, emailVerified = 0, updatedAt = ? where id = ?`).bind(email, now, userId),
+      env.DB.prepare(`update "user" set email = ?, emailVerified = 1, updatedAt = ? where id = ?`).bind(email, now, userId),
       env.DB.prepare(`delete from "session" where userId = ?`).bind(userId),
       env.DB.prepare(`delete from "verification" where value = ? and identifier like 'reset-password:%'`).bind(userId),
     ]);

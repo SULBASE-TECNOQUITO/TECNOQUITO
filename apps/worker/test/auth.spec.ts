@@ -119,4 +119,112 @@ describe("auth", () => {
     ).first<{ n: number }>();
     expect(row?.n).toBeGreaterThan(0);
   });
+
+  it("permite registro público como cliente, exige verificación y no duplica cuentas existentes", async () => {
+    const email = "nuevo-cliente@example.com";
+    const signUp = await exports.default.fetch(
+      new Request(`${origin}/api/auth/sign-up/email`, {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({
+          name: "Cliente Nuevo",
+          email,
+          password: "clave-cliente-segura",
+          role: "supervisor",
+        }),
+      }),
+    );
+    expect(signUp.status).toBe(200);
+
+    const created = await env.DB.prepare(`select role, emailVerified, phone from "user" where email = ?`)
+      .bind(email)
+      .first<{ role: string; emailVerified: number; phone: string | null }>();
+    expect(created?.role).toBe("client");
+    expect(created?.emailVerified).toBe(0);
+    expect(created?.phone).toBeNull();
+
+    const unverifiedMail = await env.DB.prepare(
+      `select count(*) as n from outbox where to_email = ? and subject like '%Verifica%'`,
+    )
+      .bind(email)
+      .first<{ n: number }>();
+    expect(unverifiedMail?.n).toBe(1);
+
+    const blockedSignIn = await signIn(email, "clave-cliente-segura");
+    expect(blockedSignIn.status).toBe(403);
+
+    const dupSupervisor = await exports.default.fetch(
+      new Request(`${origin}/api/auth/sign-up/email`, {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({
+          name: "Intento Duplicado",
+          email: "oficina@example.com",
+          password: "otra-clave-segura",
+        }),
+      }),
+    );
+    // Better Auth con requireEmailVerification devuelve 200 (o 422) sin duplicar ni revelar si el correo existe.
+    expect([200, 422]).toContain(dupSupervisor.status);
+    const supervisorRows = await env.DB.prepare(`select role from "user" where email = ?`)
+      .bind("oficina@example.com")
+      .all<{ role: string }>();
+    expect(supervisorRows.results.length).toBe(1);
+    expect(supervisorRows.results[0]?.role).toBe("supervisor");
+    const supervisorSignIn = await signIn("oficina@example.com", "clave-segura");
+    expect(supervisorSignIn.status).toBe(200);
+
+    await env.DB.prepare(`update "user" set emailVerified = 1 where email = ?`).bind(email).run();
+    const signed = await signIn(email, "clave-cliente-segura");
+    expect(signed.status).toBe(200);
+    const token = signed.headers.get("set-auth-token") ?? "";
+    expect(token.length).toBeGreaterThan(10);
+
+    const meBefore = await exports.default.fetch(
+      new Request(`${origin}/v1/me`, { headers: headers({ authorization: `Bearer ${token}` }) }),
+    );
+    expect(meBefore.status).toBe(200);
+    const meBeforeBody = (await meBefore.json()) as {
+      role: string;
+      requiresPhone: boolean;
+      pendingCompanyLink: boolean;
+    };
+    expect(meBeforeBody.role).toBe("client");
+    expect(meBeforeBody.requiresPhone).toBe(true);
+    expect(meBeforeBody.pendingCompanyLink).toBe(true);
+
+    const savedPhone = await exports.default.fetch(
+      new Request(`${origin}/v1/me`, {
+        method: "PUT",
+        headers: headers({ authorization: `Bearer ${token}` }),
+        body: JSON.stringify({ name: "Cliente Nuevo", phone: "+593991234567" }),
+      }),
+    );
+    expect(savedPhone.status).toBe(200);
+    const meAfterBody = (await savedPhone.json()) as {
+      phone: string | null;
+      requiresPhone: boolean;
+      pendingCompanyLink: boolean;
+    };
+    expect(meAfterBody.phone).toBe("+593991234567");
+    expect(meAfterBody.requiresPhone).toBe(false);
+    expect(meAfterBody.pendingCompanyLink).toBe(true);
+
+    const changeEmailRes = await exports.default.fetch(
+      new Request(`${origin}/api/auth/change-email`, {
+        method: "POST",
+        headers: headers({ authorization: `Bearer ${token}` }),
+        body: JSON.stringify({ newEmail: "nuevo-correo@example.com", callbackURL: `${origin}/` }),
+      }),
+    );
+    expect(changeEmailRes.status).toBe(200);
+    const stillOld = await env.DB.prepare(`select email from "user" where email = ?`)
+      .bind(email)
+      .first<{ email: string }>();
+    expect(stillOld?.email).toBe(email);
+    const changeMailOutbox = await env.DB.prepare(`select count(*) as n from outbox where to_email = ?`)
+      .bind("nuevo-correo@example.com")
+      .first<{ n: number }>();
+    expect(changeMailOutbox?.n).toBeGreaterThan(0);
+  });
 });

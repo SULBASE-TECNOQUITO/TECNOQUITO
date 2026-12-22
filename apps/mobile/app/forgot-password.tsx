@@ -30,7 +30,6 @@ export default function ForgotPassword() {
       <View style={styles.center}>
         <Image source={require("../assets/logo-tecnoquito.png")} style={styles.logo} resizeMode="contain" />
         <Text style={styles.title}>Nueva clave</Text>
-        <Text style={styles.note}>Te llega un enlace para elegir otra contraseña.</Text>
         <TextInput
           autoCapitalize="none"
           autoCorrect={false}

@@ -48,6 +48,7 @@ function formatAgo(updatedAt: string): string {
   const min = Math.round(sec / 60);
   if (min < 60) return `hace ${min} min`;
   const hrs = Math.round(min / 60);
+  if (hrs >= 24) return "hace +24 horas";
   return `hace ${hrs} h`;
 }
 

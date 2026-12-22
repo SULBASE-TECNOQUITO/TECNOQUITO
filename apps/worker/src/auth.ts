@@ -27,8 +27,16 @@ export function createAuth(env: Env) {
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     emailAndPassword: {
       enabled: true,
-      disableSignUp: true,
+      disableSignUp: false,
+      requireEmailVerification: true,
       minPasswordLength: 8,
+      onPasswordReset: async ({ user }) => {
+        if (!user.emailVerified) {
+          await env.DB.prepare(`update "user" set emailVerified = 1, updatedAt = ? where id = ?`)
+            .bind(new Date().toISOString(), user.id)
+            .run();
+        }
+      },
       sendResetPassword: async ({ user, url }) => {
         const name = (user.name || "").trim();
         await queueMailWithLink(env, user.email, "Restablece tu contraseña", {
@@ -43,7 +51,29 @@ export function createAuth(env: Env) {
         });
       },
     },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        const name = (user.name || "").trim();
+        await queueMailWithLink(env, user.email, "Verifica tu correo en TecnoQuito", {
+          title: "Verifica tu correo",
+          preheader: "Confirma tu correo para activar tu cuenta de cliente en TecnoQuito.",
+          intro: name
+            ? `Hola ${name}, gracias por registrarte en TecnoQuito. Confirma tu correo para activar tu cuenta.`
+            : "Gracias por registrarte en TecnoQuito. Confirma tu correo para activar tu cuenta.",
+          link: url,
+          cta: "Verificar correo",
+          outro: "Después podrás iniciar sesión y completar tu número de celular. Si no creaste esta cuenta, ignora este correo.",
+        });
+      },
+    },
     user: {
+      // Envía enlace de verificación al correo nuevo vía emailVerification.sendVerificationEmail.
+      changeEmail: {
+        enabled: true,
+        updateEmailWithoutVerification: false,
+      },
       additionalFields: {
         role: { type: "string", required: true, defaultValue: "client", input: false },
         phone: { type: "string", required: false, input: false },
@@ -70,7 +100,7 @@ export function createAuth(env: Env) {
             captcha({
               provider: "cloudflare-turnstile",
               secretKey: secret,
-              endpoints: ["/sign-in/email", "/request-password-reset"],
+              endpoints: ["/sign-in/email", "/sign-up/email", "/request-password-reset"],
             }),
           ]
         : []),

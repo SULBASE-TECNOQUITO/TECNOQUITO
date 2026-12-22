@@ -46,6 +46,7 @@ export function CreateTicketModal({
   const [companies, setCompanies] = useState<CompanyListItem[]>([]);
   const [loadingCompanies, setLoadingCompanies] = useState(false);
   const [clientQuery, setClientQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
   const [companyId, setCompanyId] = useState("");
   const [locations, setLocations] = useState<CompanyLocation[]>([]);
   const [equipment, setEquipment] = useState<CompanyEquipment[]>([]);
@@ -67,6 +68,7 @@ export function CreateTicketModal({
     setNotes("");
     setError("");
     setClientQuery("");
+    setSubmittedQuery("");
     setCompanyId("");
     setLocationId("");
     setEquipmentId("");
@@ -139,15 +141,15 @@ export function CreateTicketModal({
   );
 
   const filteredCompanies = useMemo(() => {
-    const q = clientQuery.trim().toLowerCase();
-    if (!q) return companies.slice(0, 30);
+    const q = submittedQuery.trim().toLowerCase();
+    if (!q) return [];
     return companies
       .filter((c) => {
         const hay = `${c.name} ${c.ruc ?? ""} ${c.email ?? ""}`.toLowerCase();
         return hay.includes(q);
       })
       .slice(0, 30);
-  }, [companies, clientQuery]);
+  }, [companies, submittedQuery]);
 
   const locationOptions = useMemo(
     () => locations.map((l) => ({ id: l.id, label: l.label || l.address || "Sede" })),
@@ -236,6 +238,7 @@ export function CreateTicketModal({
                     onPress={() => {
                       setCompanyId("");
                       setClientQuery("");
+                      setSubmittedQuery("");
                     }}
                     hitSlop={8}
                     style={styles.changeClientBtn}
@@ -246,52 +249,73 @@ export function CreateTicketModal({
               ) : (
                 <>
                   <View style={styles.searchWrap}>
-                    <Icon name="search" size={18} color={stitch.secondary} />
+                    <Pressable
+                      onPress={() => setSubmittedQuery(clientQuery.trim())}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Buscar cliente"
+                    >
+                      <Icon name="search" size={18} color={stitch.secondary} />
+                    </Pressable>
                     <TextInput
                       value={clientQuery}
-                      onChangeText={setClientQuery}
-                      placeholder="Buscar cliente por nombre o RUC…"
+                      onChangeText={(text) => {
+                        setClientQuery(text);
+                        if (!text.trim()) setSubmittedQuery("");
+                      }}
+                      onSubmitEditing={() => setSubmittedQuery(clientQuery.trim())}
+                      returnKeyType="search"
+                      placeholder="Buscar por nombre, RUC o correo y presiona Enter…"
                       placeholderTextColor={stitch.secondary}
                       style={styles.searchInput}
                     />
                     {clientQuery ? (
-                      <Pressable onPress={() => setClientQuery("")} hitSlop={8}>
+                      <Pressable
+                        onPress={() => {
+                          setClientQuery("");
+                          setSubmittedQuery("");
+                        }}
+                        hitSlop={8}
+                      >
                         <Icon name="close" size={16} color={stitch.secondary} />
                       </Pressable>
                     ) : null}
                   </View>
-                  <ScrollView
-                    style={styles.clientList}
-                    nestedScrollEnabled
-                    keyboardShouldPersistTaps="handled"
-                  >
-                    {filteredCompanies.length === 0 ? (
-                      <Text style={styles.emptySearch}>Sin coincidencias</Text>
-                    ) : (
-                      filteredCompanies.map((c) => (
-                        <Pressable
-                          key={c.id}
-                          onPress={() => {
-                            setCompanyId(c.id);
-                            setClientQuery("");
-                          }}
-                          style={({ pressed }) => [
-                            styles.clientRow,
-                            pressed && { backgroundColor: stitch.surfaceContainerLow },
-                          ]}
-                        >
-                          <Text style={styles.clientRowName} numberOfLines={1}>
-                            {c.name}
-                          </Text>
-                          {c.ruc ? (
-                            <Text style={styles.clientRowMeta} numberOfLines={1}>
-                              {c.ruc}
+                  {submittedQuery.trim() ? (
+                    <ScrollView
+                      style={styles.clientList}
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
+                    >
+                      {filteredCompanies.length === 0 ? (
+                        <Text style={styles.emptySearch}>Sin coincidencias</Text>
+                      ) : (
+                        filteredCompanies.map((c) => (
+                          <Pressable
+                            key={c.id}
+                            onPress={() => {
+                              setCompanyId(c.id);
+                              setClientQuery("");
+                              setSubmittedQuery("");
+                            }}
+                            style={({ pressed }) => [
+                              styles.clientRow,
+                              pressed && { backgroundColor: stitch.surfaceContainerLow },
+                            ]}
+                          >
+                            <Text style={styles.clientRowName} numberOfLines={1}>
+                              {c.name}
                             </Text>
-                          ) : null}
-                        </Pressable>
-                      ))
-                    )}
-                  </ScrollView>
+                            {c.ruc ? (
+                              <Text style={styles.clientRowMeta} numberOfLines={1}>
+                                {c.ruc}
+                              </Text>
+                            ) : null}
+                          </Pressable>
+                        ))
+                      )}
+                    </ScrollView>
+                  ) : null}
                 </>
               )}
             </View>

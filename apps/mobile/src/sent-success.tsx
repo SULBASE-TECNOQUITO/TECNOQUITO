@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { Animated, Easing, Modal, Platform, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useRef } from "react";
+import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "./chrome";
 import { stitch, type } from "./theme";
 
@@ -7,7 +7,7 @@ const HOLD_MS = 3000;
 // Mismo verde que las demás pantallas de éxito (solicitud enviada, informe enviado).
 const SUCCESS = "#9fd6a1";
 
-/** Overlay tipo “visto / enviado” con check animado (~3 s). */
+/** Overlay tipo “visto / enviado” con check animado (~3 s) y salida manual inmediata. */
 export function SentSuccessOverlay({
   title,
   subtitle,
@@ -22,8 +22,18 @@ export function SentSuccessOverlay({
   const check = useRef(new Animated.Value(0)).current;
   const content = useRef(new Animated.Value(0)).current;
   const checkScale = check.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] });
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const finishedRef = useRef(false);
+
+  const finish = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onDoneRef.current();
+  }, []);
 
   useEffect(() => {
+    finishedRef.current = false;
     scale.setValue(0.4);
     opacity.setValue(0);
     check.setValue(0);
@@ -41,12 +51,12 @@ export function SentSuccessOverlay({
       }),
       Animated.timing(content, { toValue: 1, duration: 220, useNativeDriver: true }),
     ]).start();
-    const timer = setTimeout(onDone, HOLD_MS);
+    const timer = setTimeout(finish, HOLD_MS);
     return () => clearTimeout(timer);
-  }, [scale, opacity, check, content, onDone]);
+  }, [scale, opacity, check, content, finish]);
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onDone} statusBarTranslucent>
+    <Modal visible transparent animationType="fade" onRequestClose={finish} statusBarTranslucent>
       <View style={styles.screen} accessibilityRole="summary">
         <View style={styles.center}>
           <Animated.View style={[styles.badge, { opacity, transform: [{ scale }] }]}>
@@ -72,6 +82,16 @@ export function SentSuccessOverlay({
           >
             <Text style={styles.title}>{title}</Text>
             {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
+          </Animated.View>
+          <Animated.View style={{ opacity: content }}>
+            <Pressable
+              onPress={finish}
+              style={({ pressed }) => [styles.button, pressed && { opacity: 0.9 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Continuar"
+            >
+              <Text style={styles.buttonText}>Continuar</Text>
+            </Pressable>
           </Animated.View>
         </View>
       </View>
@@ -104,4 +124,16 @@ const styles = StyleSheet.create({
   copy: { alignItems: "center", gap: 8 },
   title: { ...type.headlineMd, color: stitch.onSurface, textAlign: "center" },
   sub: { ...type.bodyMd, color: stitch.secondary, textAlign: "center" },
+  button: {
+    marginTop: 8,
+    paddingHorizontal: 28,
+    paddingVertical: 12,
+    borderRadius: 999,
+    backgroundColor: stitch.primary,
+  },
+  buttonText: {
+    color: "#fff",
+    fontSize: 15,
+    fontWeight: "700",
+  },
 });
