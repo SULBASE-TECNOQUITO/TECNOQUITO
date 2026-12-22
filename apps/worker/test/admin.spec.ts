@@ -136,4 +136,50 @@ describe("administración de acceso", () => {
     );
     expect(limited.status).toBe(429);
   });
+
+  it("unifica auditoría de administración, tickets, inventario y alquileres en /v1/admin/control", async () => {
+    const cookie = await supervisorCookie();
+    const res = await exports.default.fetch(
+      new Request(`${origin}/v1/admin/control?limit=50`, { headers: headers({ cookie }) }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      events: { id: string; area: string; actorName: string; actorRole: string; summary: string; at: string }[];
+    };
+    expect(body.events.length).toBeGreaterThan(0);
+    expect(body.events.some((ev) => ev.area === "admin")).toBe(true);
+
+    // Filtro por área solo admin
+    const onlyAdmin = await exports.default.fetch(
+      new Request(`${origin}/v1/admin/control?area=admin`, { headers: headers({ cookie }) }),
+    );
+    expect(onlyAdmin.status).toBe(200);
+    const onlyAdminBody = (await onlyAdmin.json()) as { events: { area: string }[] };
+    expect(onlyAdminBody.events.every((ev) => ev.area === "admin")).toBe(true);
+
+    // Un técnico no puede acceder a /v1/admin/control
+    const ctx = await createAuth(env).$context;
+    const techEmail = "tech-control@example.com";
+    const tech = await ctx.internalAdapter.createUser(
+      { name: "Tech", email: techEmail, emailVerified: true, role: "technician", active: true },
+      { method: "admin" },
+    );
+    await ctx.internalAdapter.createAccount({
+      userId: tech.id,
+      accountId: tech.id,
+      providerId: "credential",
+      password: await ctx.password.hash("ClaveTech1!"),
+    });
+    const techLogin = await exports.default.fetch(
+      new Request(`${origin}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ email: techEmail, password: "ClaveTech1!" }),
+      }),
+    );
+    const techCookie = techLogin.headers.get("set-cookie") ?? "";
+    expect(
+      (await exports.default.fetch(new Request(`${origin}/v1/admin/control`, { headers: headers({ cookie: techCookie }) }))).status,
+    ).toBe(403);
+  });
 });

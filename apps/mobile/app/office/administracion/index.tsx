@@ -3,6 +3,7 @@ import { CatalogOptionCards } from "../../../src/catalog-option-cards";
 import { Screen } from "../../../src/chrome";
 
 const destinations = [
+  { title: "Control", icon: "fact-check", path: "/office/administracion/control" },
   { title: "Acceso de clientes", icon: "vpn-key", path: "/office/administracion/acceso" },
   { title: "Equipo TecnoQuito", icon: "groups", path: "/office/administracion/equipo" },
   { title: "Invitar técnico", icon: "person-add", path: "/office/administracion/invitar" },
