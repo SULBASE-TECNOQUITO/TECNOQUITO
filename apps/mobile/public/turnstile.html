@@ -16,10 +16,17 @@
       const params = new URLSearchParams(location.search);
       const sitekey = params.get("sitekey") || "";
       const action = params.get("action") || "login";
-      function send(token) {
-        const payload = JSON.stringify({ type: "tq-turnstile", token: token || "" });
+      const appearance = params.get("appearance") || "always";
+      function post(data) {
+        const payload = JSON.stringify(data);
         if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(payload);
         if (window.parent && window.parent !== window) window.parent.postMessage(payload, "*");
+      }
+      function send(token) {
+        post({ type: "tq-turnstile", token: token || "" });
+      }
+      function setVisible(visible) {
+        post({ type: "tq-turnstile-ui", visible: Boolean(visible) });
       }
       function boot() {
         if (!sitekey || !window.turnstile) {
@@ -29,7 +36,13 @@
         window.turnstile.render("#widget", {
           sitekey: sitekey,
           action: action,
-          callback: send,
+          appearance: appearance,
+          callback: function (token) {
+            setVisible(false);
+            send(token);
+          },
+          "before-interactive-callback": function () { setVisible(true); },
+          "after-interactive-callback": function () { setVisible(false); },
           "expired-callback": function () { send(""); },
           "error-callback": function () { send(""); },
         });

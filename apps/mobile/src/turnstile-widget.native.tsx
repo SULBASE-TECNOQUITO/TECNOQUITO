@@ -12,15 +12,17 @@ type Props = {
 
 function widgetUrl(siteKey: string, action: string, resetKey: number): string {
   const base = apiUrl();
-  const params = new URLSearchParams({ sitekey: siteKey, action, r: String(resetKey) });
+  const appearance = action === "login" ? "interaction-only" : "always";
+  const params = new URLSearchParams({ sitekey: siteKey, action, appearance, r: String(resetKey) });
   return `${base}/turnstile.html?${params.toString()}`;
 }
 
-function readToken(raw: string): string | null {
+function readMessage(raw: string): { kind: "token"; token: string } | { kind: "ui"; visible: boolean } | null {
   try {
-    const data = JSON.parse(raw) as { type?: string; token?: string };
-    if (data.type !== "tq-turnstile") return null;
-    return data.token || "";
+    const data = JSON.parse(raw) as { type?: string; token?: string; visible?: boolean };
+    if (data.type === "tq-turnstile") return { kind: "token", token: data.token || "" };
+    if (data.type === "tq-turnstile-ui") return { kind: "ui", visible: Boolean(data.visible) };
+    return null;
   } catch {
     return null;
   }
@@ -28,21 +30,27 @@ function readToken(raw: string): string | null {
 
 export function TurnstileWidget({ siteKey, action, resetKey, onToken }: Props) {
   const uri = useMemo(() => widgetUrl(siteKey, action, resetKey), [siteKey, action, resetKey]);
+  const [interactive, setInteractive] = useState(false);
 
   useEffect(() => {
     onToken("");
+    setInteractive(false);
   }, [uri, onToken]);
 
   if (!siteKey || !apiUrl()) return null;
 
+  const showBox = action !== "login" || interactive;
+
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, !showBox && styles.hidden]}>
       <WebView
         source={{ uri }}
-        style={styles.native}
+        style={[styles.native, !showBox && styles.hidden]}
         onMessage={(event) => {
-          const token = readToken(event.nativeEvent.data);
-          if (token !== null) onToken(token);
+          const msg = readMessage(event.nativeEvent.data);
+          if (!msg) return;
+          if (msg.kind === "token") onToken(msg.token);
+          else setInteractive(msg.visible);
         }}
         scrollEnabled={false}
         originWhitelist={["*"]}
@@ -69,4 +77,5 @@ export function useTurnstileSiteKey(): string {
 const styles = StyleSheet.create({
   wrap: { width: "100%", height: 78 },
   native: { width: "100%", height: 78, backgroundColor: "transparent" },
+  hidden: { height: 0, overflow: "hidden" },
 });

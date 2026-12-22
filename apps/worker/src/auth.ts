@@ -126,7 +126,7 @@ export function createAuth(env: Env) {
 
 export type Auth = ReturnType<typeof createAuth>;
 
-const ROLES = new Set(["client", "technician", "supervisor"]);
+const ROLES = new Set(["client", "technician", "admin", "supervisor"]);
 
 export function isRole(value: string): boolean {
   return ROLES.has(value);

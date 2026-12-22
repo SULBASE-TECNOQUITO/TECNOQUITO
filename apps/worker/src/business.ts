@@ -10,6 +10,7 @@ import { buildServiceSheetRendered, clipText, type VisitFacts } from "./domain/r
 import {
   canTransitionSupply,
   canTransitionVisit,
+  isOfficeRole,
   clientCanEditTicket,
   roleAllowsTransition,
 } from "./domain/ticket";
@@ -287,7 +288,7 @@ export async function handleBusiness(
   if (path === "/v1/catalog/inventory") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     return handleInventory(request, env.DB, actor.id);
   }
 
@@ -319,7 +320,7 @@ export async function handleBusiness(
   if (request.method === "POST" && lookupList) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const kind = lookupList[1] as LookupKind;
     const meta = LOOKUP[kind];
     const body = (await request.json().catch(() => null)) as { name?: string } | null;
@@ -352,7 +353,7 @@ export async function handleBusiness(
   if (request.method === "DELETE" && lookupDelete) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const kind = lookupDelete[1] as LookupKind;
     const meta = LOOKUP[kind];
     const id = decodeURIComponent(lookupDelete[2]!);
@@ -621,7 +622,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/catalog/products") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as Parameters<typeof saveCatalogProduct>[1] | null;
     if (!body) return json(400, { error: "invalid_body" });
     return saveCatalogProduct(env, body);
@@ -630,7 +631,7 @@ export async function handleBusiness(
   if (request.method === "PUT" && productOne) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as Parameters<typeof saveCatalogProduct>[1] | null;
     if (!body) return json(400, { error: "invalid_body" });
     return saveCatalogProduct(env, body, decodeURIComponent(productOne[1]!));
@@ -666,7 +667,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/companies") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as {
       name?: string;
       companyType?: "natural" | "juridica";
@@ -842,7 +843,7 @@ export async function handleBusiness(
   if (request.method === "PUT" && companyOne) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const companyId = decodeURIComponent(companyOne[1]!);
     const existing = await env.DB.prepare(`select id from companies where id = ?`).bind(companyId).first();
     if (!existing) return json(404, { error: "not_found" });
@@ -856,7 +857,7 @@ export async function handleBusiness(
     const companyId = decodeURIComponent(companyLocations[1]!);
     const company = await env.DB.prepare(`select id from companies where id = ?`).bind(companyId).first();
     if (!company) return json(404, { error: "not_found" });
-    if (actor.role === "supervisor") {
+    if (isOfficeRole(actor.role)) {
       // ok
     } else if (actor.role === "client") {
       const link = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
@@ -929,8 +930,14 @@ export async function handleBusiness(
   if (request.method === "POST" && companyEquipment) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
     const companyId = decodeURIComponent(companyEquipment[1]!);
+    if (actor.role === "technician") return forbid();
+    if (actor.role === "client") {
+      const member = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
+        .bind(companyId, actor.id)
+        .first<{ ok: number }>();
+      if (!member) return forbid();
+    }
     const body = (await request.json().catch(() => null)) as {
       locationId?: string;
       modelId?: string;
@@ -976,7 +983,7 @@ export async function handleBusiness(
       .bind(locationId)
       .first<{ id: string; company_id: string }>();
     if (!existing) return json(404, { error: "not_found" });
-    if (actor.role === "supervisor") {
+    if (isOfficeRole(actor.role)) {
       // ok
     } else if (actor.role === "client") {
       const link = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
@@ -987,7 +994,7 @@ export async function handleBusiness(
       return forbid();
     }
     if (request.method === "DELETE") {
-      if (actor.role !== "supervisor") return forbid();
+      if (!isOfficeRole(actor.role)) return forbid();
       const tickets = await env.DB.prepare(`select count(*) as n from tickets where location_id = ?`)
         .bind(locationId)
         .first<{ n: number }>();
@@ -1070,7 +1077,7 @@ export async function handleBusiness(
       .bind(equipmentId)
       .first<Record<string, unknown>>();
     if (!equipment) return json(404, { error: "not_found" });
-    if (actor.role === "supervisor") {
+    if (isOfficeRole(actor.role)) {
       // ok
     } else if (actor.role === "client") {
       const link = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
@@ -1205,7 +1212,7 @@ export async function handleBusiness(
       return json(200, { id: equipmentId });
     }
 
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     if (request.method === "DELETE") {
       const rental = await env.DB.prepare("select id from printer_rentals where equipment_id = ?")
         .bind(equipmentId).first();
@@ -1288,7 +1295,7 @@ export async function handleBusiness(
   if (request.method === "PUT" && companyAvatar) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const companyId = decodeURIComponent(companyAvatar[1]!);
     const body = (await request.json().catch(() => null)) as { imageKey?: string | null } | null;
     const imageKey = body?.imageKey === undefined ? undefined : body.imageKey?.trim() || null;
@@ -1349,12 +1356,12 @@ export async function handleBusiness(
        left join locations l on l.id = t.location_id`;
     const scoped =
       table === "locations"
-        ? actor.role === "supervisor"
+        ? isOfficeRole(actor.role)
           ? locationSelect
           : actor.role === "client"
             ? `${locationSelect} join company_users cu on cu.company_id = t.company_id where cu.user_id = ?`
             : `${locationSelect} where 1 = 0`
-        : actor.role === "supervisor"
+        : isOfficeRole(actor.role)
           ? `${equipmentSelect} where t.archived_serial is null`
           : actor.role === "client"
             ? `${equipmentSelect} join company_users cu on cu.company_id = t.company_id where cu.user_id = ? and t.archived_serial is null`
@@ -1391,6 +1398,12 @@ export async function handleBusiness(
       urgency?: "normal" | "urgent" | null;
       requestPhotos?: string[] | null;
       scheduledAt?: string | null;
+      contactOverride?: {
+        accessContact?: string;
+        accessContactTitle?: string;
+        phone?: string;
+        notes?: string;
+      };
     } | null;
     if (!body?.companyId || !body.locationId || !body.equipmentId || !body.type) return json(400, { error: "invalid_body" });
     if (actor.role === "client") {
@@ -1459,26 +1472,37 @@ export async function handleBusiness(
         ? body.partsBringing.map((p) => String(p).trim()).filter(Boolean)
         : [],
     );
-    const urgency = body.urgency === "urgent" ? "urgent" : body.urgency === "normal" ? "normal" : null;
+    if (body.type === "preventive" && body.urgency === "urgent") {
+      return json(400, { error: "El mantenimiento preventivo no puede ser urgente" });
+    }
+    const urgency =
+      body.type === "preventive"
+        ? "normal"
+        : body.urgency === "urgent"
+          ? "urgent"
+          : body.urgency === "normal"
+            ? "normal"
+            : null;
     const requestPhotos = Array.isArray(body.requestPhotos)
       ? body.requestPhotos
           .map((key) => String(key).trim())
           .filter((key) => key.startsWith(`tickets/${id}/`) || key.startsWith(`tickets/pending/${actor.id}/`))
           .slice(0, 6)
       : [];
+    const override = body.contactOverride;
     const locationSnapshot = JSON.stringify({
       id: location.id,
       label: location.label,
       address: location.address,
-      phone: location.phone,
-      access_contact: location.access_contact,
-      access_contact_title: location.access_contact_title,
-      notes: location.notes,
+      phone: override?.phone?.trim() || location.phone,
+      access_contact: override?.accessContact?.trim() || location.access_contact,
+      access_contact_title: override?.accessContactTitle?.trim() || location.access_contact_title,
+      notes: override?.notes?.trim() || location.notes,
       latitude: location.latitude,
       longitude: location.longitude,
       captured_at: now,
     });
-    const scheduledAt = actor.role === "supervisor" ? body.scheduledAt?.trim() || null : null;
+    const scheduledAt = isOfficeRole(actor.role) ? body.scheduledAt?.trim() || null : null;
     await env.DB.prepare(
       `insert into tickets (id, number, type, company_id, location_id, equipment_id, visit_status, supply_status, scheduled_at, notes, urgency, parts_bringing_json, request_photos_json, location_snapshot_json, created_by, created_at, updated_at)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1514,7 +1538,7 @@ export async function handleBusiness(
     const typeLabel =
       body.type === "supplies" ? "Insumos" : body.type === "preventive" ? "Preventivo" : "Correctivo";
     const supervisors = await env.DB.prepare(
-      `select id from "user" where role = 'supervisor' and active = 1`,
+      `select id from "user" where role in ('supervisor', 'admin') and active = 1`,
     ).all<{ id: string }>();
     const title = "Nueva solicitud";
     const bodyText = [
@@ -1638,8 +1662,11 @@ export async function handleBusiness(
     if (urgency != null && urgency !== "normal" && urgency !== "urgent") {
       return json(400, { error: "Urgencia inválida" });
     }
+    if (existing.type === "preventive" && urgency === "urgent") {
+      return json(400, { error: "El mantenimiento preventivo no puede ser urgente" });
+    }
     const scheduledAt =
-      actor.role === "supervisor" && body?.scheduledAt !== undefined ? body.scheduledAt?.trim() || null : undefined;
+      isOfficeRole(actor.role) && body?.scheduledAt !== undefined ? body.scheduledAt?.trim() || null : undefined;
     if (scheduledAt !== undefined) {
       if (
         existing.visit_status === "en_route" ||
@@ -1714,7 +1741,7 @@ export async function handleBusiness(
         .bind(ticket.company_id, actor.id)
         .first();
       if (!link) return forbid();
-    } else if (actor.role !== "supervisor" && ticket.technician_id !== actor.id) {
+    } else if (!isOfficeRole(actor.role) && ticket.technician_id !== actor.id) {
       return forbid();
     }
     if (ticket.visit_status !== "en_route" || !ticket.technician_id) {
@@ -1828,7 +1855,7 @@ export async function handleBusiness(
         env.DB.prepare(`insert into notifications (id, user_id, kind, title, body, ticket_id, created_at)
           select lower(hex(randomblob(16))), u.id, 'equipment_verification_reported',
             'Serie de impresora por revisar', ?, ?, ? from "user" u
-          where u.role = 'supervisor' and u.active = 1 and changes() = 1`)
+          where u.role in ('supervisor', 'admin') and u.active = 1 and changes() = 1`)
           .bind(`${ticket.number} · ${note}`, id, now),
       ]);
       return json(200, { status: "reported" });
@@ -1890,7 +1917,7 @@ export async function handleBusiness(
       }
     }
     const supervisorCancel =
-      actor.role === "supervisor" &&
+      isOfficeRole(actor.role) &&
       to === "cancelled" &&
       from !== "completed" &&
       from !== "delivered" &&
@@ -1970,7 +1997,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/assign/suggest") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as { latitude?: number; longitude?: number } | null;
     const { results } = await env.DB.prepare(
       `select t.user_id as id, t.specialty, t.active, t.last_assigned_at as lastAssignedAt,
@@ -1997,7 +2024,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/technicians") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const { results } = await env.DB.prepare(
       `select u.id, u.name, u.email, t.specialty, t.active
        from technicians t
@@ -2182,7 +2209,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/technician-locations") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const url = new URL(request.url);
     const technicianId = url.searchParams.get("technicianId")?.trim() || null;
     const locationSql = `select u.id as technician_id, u.name, l.latitude, l.longitude, l.accuracy, l.ticket_id, l.updated_at
@@ -2218,7 +2245,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/routes/cluster") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const { results } = await env.DB.prepare(
       `select t.id, l.latitude as lat, l.longitude as lng, t.urgency
        from tickets t join locations l on l.id = t.location_id
@@ -2233,7 +2260,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/routes/publish") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as {
       date?: string;
       groups?: Array<{
@@ -2264,6 +2291,20 @@ export async function handleBusiness(
     const assignable = normalized.filter((group) => group.technicianId && group.ticketIds.length > 0);
     const now = new Date().toISOString();
 
+    const techNotifs = new Map<string, { isNew: boolean; ticketIds: string[] }>();
+    const techHadPriorRoute = new Map<string, boolean>();
+    for (const group of assignable) {
+      const tid = group.technicianId;
+      if (!tid || techHadPriorRoute.has(tid)) continue;
+      const existingTechDay = await env.DB.prepare(
+        `select count(*) as n from tickets
+         where technician_id = ? and visit_status = 'scheduled' and substr(scheduled_at, 1, 10) = ?`,
+      )
+        .bind(tid, body.date)
+        .first<{ n: number }>();
+      techHadPriorRoute.set(tid, (existingTechDay?.n ?? 0) > 0);
+    }
+
     for (const group of assignable) {
       const tech = await env.DB.prepare(
         `select t.user_id from technicians t join "user" u on u.id = t.user_id
@@ -2274,7 +2315,7 @@ export async function handleBusiness(
       if (!tech) return json(400, { error: "Técnico inválido" });
 
       let techHadChange = false;
-      let techIsNewRoute = false;
+      const techIsNewRoute = !(group.technicianId ? techHadPriorRoute.get(group.technicianId) : false);
       const changedTicketIds: string[] = [];
 
       for (const ticketId of group.ticketIds) {
@@ -2357,7 +2398,6 @@ export async function handleBusiness(
         if (changed) {
           techHadChange = true;
           changedTicketIds.push(ticketId);
-          if (!prevTechId || techChanged || newlyScheduled) techIsNewRoute = true;
         }
 
         if (prevTechId && techChanged) {
@@ -2395,20 +2435,30 @@ export async function handleBusiness(
       }
 
       if (techHadChange && group.technicianId) {
-        const count = changedTicketIds.length;
-        const firstTicketId = changedTicketIds[0] || group.ticketIds[0] || "";
-        await createUserNotifications(env, [group.technicianId], {
-          kind: techIsNewRoute ? "route_assigned" : "route_updated",
-          title: techIsNewRoute ? "Ruta asignada" : "Ruta actualizada",
-          body: `${count} visita${count === 1 ? "" : "s"} · ${body.date}`,
-          ticketId: firstTicketId,
-          now,
-        });
+        const entry = techNotifs.get(group.technicianId) ?? { isNew: techIsNewRoute, ticketIds: [] };
+        entry.isNew = entry.isNew && techIsNewRoute;
+        for (const tid of changedTicketIds) {
+          if (!entry.ticketIds.includes(tid)) entry.ticketIds.push(tid);
+        }
+        techNotifs.set(group.technicianId, entry);
       }
 
       await env.DB.prepare(`update technicians set last_assigned_at = ? where user_id = ?`)
         .bind(now, group.technicianId)
         .run();
+    }
+
+    for (const [techId, entry] of techNotifs.entries()) {
+      const count = entry.ticketIds.length;
+      if (count === 0) continue;
+      const firstTicketId = entry.ticketIds[0] || "";
+      await createUserNotifications(env, [techId], {
+        kind: entry.isNew ? "route_assigned" : "route_updated",
+        title: entry.isNew ? "Ruta asignada" : "Ruta actualizada",
+        body: `${count} visita${count === 1 ? "" : "s"} · ${body.date}`,
+        ticketId: firstTicketId,
+        now,
+      });
     }
 
     await env.DB.prepare(
@@ -2423,7 +2473,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/routes/plan") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const date = new URL(request.url).searchParams.get("date")?.trim() || "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(400, { error: "Fecha inválida" });
     const row = await env.DB.prepare(
@@ -2499,7 +2549,7 @@ export async function handleBusiness(
     const body = (await request.json().catch(() => null)) as { key?: string; contentType?: string } | null;
     if (!body?.key || !body.contentType) return json(400, { error: "invalid_body" });
     if (body.key.startsWith("checkout-documents/")) {
-      if (actor.role !== "supervisor") return forbid();
+      if (!isOfficeRole(actor.role)) return forbid();
       if (!/^checkout-documents\/[a-f0-9-]{36}\.pdf$/.test(body.key) || body.contentType !== "application/pdf") {
         return json(400, { error: "Adjunta la factura o el contrato en PDF" });
       }
@@ -2524,12 +2574,12 @@ export async function handleBusiness(
     ) {
       return json(400, { error: "Tipo de imagen no permitido" });
     }
-    if ((body.key.startsWith("catalog/") || body.key.startsWith("contacts/")) && actor.role !== "supervisor") {
+    if ((body.key.startsWith("catalog/") || body.key.startsWith("contacts/")) && !isOfficeRole(actor.role)) {
       return forbid();
     }
     if (
       body.key.startsWith("profiles/") &&
-      actor.role !== "supervisor" &&
+      !isOfficeRole(actor.role) &&
       !body.key.startsWith(`profiles/${actor.id}/`)
     ) {
       return forbid();
@@ -2539,10 +2589,10 @@ export async function handleBusiness(
       const forTicket = /^tickets\/[^/]+\/(request|delivery)-/.test(body.key);
       if (!pending && !forTicket) return forbid();
       if (actor.role === "technician") return forbid();
-      if (/^tickets\/[^/]+\/delivery-/.test(body.key) && actor.role !== "supervisor") return forbid();
+      if (/^tickets\/[^/]+\/delivery-/.test(body.key) && !isOfficeRole(actor.role)) return forbid();
     }
     if (body.key.startsWith("returns/")) {
-      if (actor.role !== "supervisor") return forbid();
+      if (!isOfficeRole(actor.role)) return forbid();
       if (!/^returns\/[^/]+\/receipt-/.test(body.key)) return forbid();
       if (!/^image\/(jpeg|png|webp)$/.test(body.contentType)) {
         return json(400, { error: "Tipo de imagen no permitido" });
@@ -2600,10 +2650,10 @@ export async function handleBusiness(
       const actor = await requireActor(env, request);
       if (actor instanceof Response) return actor;
       if (key.startsWith("templates/") && actor.role !== "supervisor") return forbid();
-      if (key.startsWith("checkout-documents/") && actor.role !== "supervisor") return forbid();
+      if (key.startsWith("checkout-documents/") && !isOfficeRole(actor.role)) return forbid();
       const report = key.match(/^reports\/([^/]+)\//);
       if (report && !(await canSeeTicket(env.DB, actor, report[1]!))) return forbid();
-      if (key.startsWith("faces/") && actor.role !== "supervisor" && !key.startsWith(`faces/${actor.id}/`)) return forbid();
+      if (key.startsWith("faces/") && !isOfficeRole(actor.role) && !key.startsWith(`faces/${actor.id}/`)) return forbid();
     }
     const object = await getObject(env, key);
     if (!object) return json(404, { error: "not_found" });
@@ -2636,7 +2686,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/visit-reports") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const { results } = await env.DB.prepare(
       `select vr.ticket_id, vr.status, vr.updated_at, vr.left_at, vr.arrived_at,
               vr.signer_name, vr.payment_method, vr.result, vr.output_docx_key,
@@ -2761,7 +2811,7 @@ export async function handleBusiness(
     if (actor instanceof Response) return actor;
     const ticketId = decodeURIComponent(reportPdfAttach[1]!);
     if (!(await canSeeTicket(env.DB, actor, ticketId))) return forbid();
-    if (actor.role !== "supervisor" && actor.role !== "technician") return forbid();
+    if (!isOfficeRole(actor.role) && actor.role !== "technician") return forbid();
     const body = (await request.json().catch(() => null)) as { outputPdfKey?: string } | null;
     const outputPdfKey = body?.outputPdfKey?.trim() || "";
     if (!outputPdfKey.startsWith(`reports/${ticketId}/`) || !outputPdfKey.endsWith(".pdf")) {
@@ -2834,10 +2884,11 @@ export async function handleBusiness(
         left_at: string | null;
         payment_method?: string;
         payment_other?: string;
+        payment_proof_key?: string | null;
         tech_signature_key?: string | null;
         output_docx_key?: string | null;
       }>();
-    if (existing?.status === "submitted" && actor.role !== "supervisor") {
+    if (existing?.status === "submitted" && !isOfficeRole(actor.role)) {
       return json(409, { error: "El informe ya fue enviado" });
     }
     const body = (await request.json().catch(() => null)) as {
@@ -2860,6 +2911,7 @@ export async function handleBusiness(
       result?: string;
       paymentMethod?: string;
       paymentOther?: string;
+      paymentProofKey?: string | null;
       outputPdfKey?: string | null;
       submit?: boolean;
     } | null;
@@ -2965,6 +3017,15 @@ export async function handleBusiness(
     const paymentOther = clipText(
       has("paymentOther") ? body?.paymentOther || "" : existing?.payment_other || "",
     );
+    const rawPaymentProof = has("paymentProofKey")
+      ? body?.paymentProofKey?.trim() || null
+      : existing?.payment_proof_key || null;
+    const paymentProofKey =
+      paymentMethod === "No Pago"
+        ? null
+        : rawPaymentProof && rawPaymentProof.startsWith(`reports/${ticketId}/`)
+          ? rawPaymentProof
+          : null;
     let arrivedAt = existing?.arrived_at || null;
     if (!arrivedAt) {
       const arrivalEvent = await env.DB.prepare(
@@ -3053,9 +3114,9 @@ export async function handleBusiness(
          counter_bn, counter_color, minutes, photos_json, signature_key,
          signer_name, signer_title, status, rendered_md, output_docx_key,
          checklist_json, toner_levels_json, toner_type, worn_parts, observations, result,
-         payment_method, payment_other, tech_signature_key,
+         payment_method, payment_other, payment_proof_key, tech_signature_key,
          arrived_at, left_at, created_at, updated_at
-       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        on conflict(ticket_id) do update set
          template_id = excluded.template_id,
          symptom = excluded.symptom,
@@ -3080,6 +3141,7 @@ export async function handleBusiness(
          result = excluded.result,
          payment_method = excluded.payment_method,
          payment_other = excluded.payment_other,
+         payment_proof_key = excluded.payment_proof_key,
          tech_signature_key = excluded.tech_signature_key,
          arrived_at = coalesce(visit_reports.arrived_at, excluded.arrived_at),
          left_at = excluded.left_at,
@@ -3110,6 +3172,7 @@ export async function handleBusiness(
         result,
         paymentMethod,
         paymentMethod === "Otro" ? paymentOther : "",
+        paymentProofKey,
         techSignatureKey,
         arrivedAt,
         leftAt,

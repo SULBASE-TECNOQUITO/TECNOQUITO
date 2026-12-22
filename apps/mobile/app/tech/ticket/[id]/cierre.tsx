@@ -25,8 +25,10 @@ import {
   type Ticket,
   type VisitReport,
 } from "../../../../src/api";
-import { Icon, PrimaryButton, Screen, useStitchTabOptions } from "../../../../src/chrome";
+import { Icon, OutlineButton, PrimaryButton, Screen, useStitchTabOptions } from "../../../../src/chrome";
 import { buildServiceSheetPdf } from "../../../../src/service-sheet-pdf";
+import { OpenReportPdfButton } from "../../../../src/open-report-pdf-button";
+import { ensureReportPdf } from "../../../../src/ensure-report-pdf";
 import { SignaturePad } from "../../../../src/signature-pad";
 import { ConfirmActionButton } from "../../../../src/confirm-action-button";
 import { pickPhoto, photoPreviewUri, releasePhotoPreview } from "../../../../src/pick-media";
@@ -62,9 +64,15 @@ export default function CierreConformidad() {
   const [signerTitle, setSignerTitle] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("");
   const [paymentOther, setPaymentOther] = useState("");
+  const [paymentProof, setPaymentProof] = useState<{
+    key: string;
+    preview: string;
+    headers?: Record<string, string>;
+  } | null>(null);
   const [needsSignature, setNeedsSignature] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [previewingPdf, setPreviewingPdf] = useState(false);
   const [sent, setSent] = useState(false);
   const scale = useRef(new Animated.Value(0.4)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -124,6 +132,9 @@ export default function CierreConformidad() {
         setTicket(data.ticket);
         setPaymentMethod(data.report.payment_method || "");
         setPaymentOther(data.report.payment_other || "");
+        const proofKey = data.report.payment_proof_key?.trim() || "";
+        const authHeaders = Platform.OS === "web" ? undefined : { Authorization: `Bearer ${token}` };
+        setPaymentProof(proofKey ? { key: proofKey, preview: mediaObjectUrl(proofKey), headers: authHeaders } : null);
         try {
           const parsed = JSON.parse(data.report.photos_json || "[]") as unknown;
           const keys = Array.isArray(parsed) ? parsed.map(String).slice(0, MAX_PHOTOS) : [];
@@ -192,6 +203,35 @@ export default function CierreConformidad() {
       const removed = prev.find((p) => p.key === key);
       releasePhotoPreview(removed?.preview);
       return next;
+    });
+    setError("");
+  }
+
+  async function pickPaymentProof() {
+    const token = await readToken();
+    if (!token || !id) return;
+    setBusy(true);
+    setError("");
+    try {
+      const photo = await pickPhoto();
+      if (!photo) return;
+      const key = await uploadReportAsset(token, id, "photo", photo.file, photo.contentType, randomUUID());
+      const preview = photoPreviewUri(photo);
+      setPaymentProof((prev) => {
+        if (prev?.preview) releasePhotoPreview(prev.preview);
+        return { key, preview };
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo subir el comprobante");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function clearPaymentProof() {
+    setPaymentProof((prev) => {
+      if (prev?.preview) releasePhotoPreview(prev.preview);
+      return null;
     });
     setError("");
   }
@@ -318,14 +358,64 @@ export default function CierreConformidad() {
         result: report.result || "",
         paymentMethod,
         paymentOther: paymentMethod === "Otro" ? paymentOther.trim().slice(0, TEXT_MAX) : "",
+        paymentProofKey: paymentMethod === "No Pago" ? null : paymentProof?.key ?? null,
         outputPdfKey,
         submit: true,
       });
+      if (!outputPdfKey) {
+        await ensureReportPdf(token, id).catch(() => {});
+      }
       setSent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo finalizar el servicio");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function previewPdf() {
+    if (!report || !ticket) return;
+    setPreviewingPdf(true);
+    setError("");
+    try {
+      const token = await readToken();
+      if (!token) throw new Error("Inicia sesión para previsualizar el PDF.");
+      const me = await loadMe(token);
+      const previewReport: VisitReport = {
+        ...report,
+        signer_name: signerName.trim().slice(0, TEXT_MAX) || registered.name || "",
+        signer_title: signerTitle.trim().slice(0, TEXT_MAX) || registered.title || "",
+        payment_method: paymentMethod || report.payment_method || "",
+        payment_other: paymentMethod === "Otro" ? paymentOther.trim().slice(0, TEXT_MAX) : "",
+        tech_signature_key: me.signatureKey || null,
+        left_at: report.left_at || new Date().toISOString(),
+      };
+      const pdfBytes = await buildServiceSheetPdf({
+        ticket: { ...ticket, technician_name: ticket.technician_name || me.name },
+        report: previewReport,
+        logoUrl: `${apiUrl()}/logo-tecnoquito.png`,
+        techSignatureUrl: me.signatureKey ? mediaObjectUrl(me.signatureKey) : null,
+        clientSignatureUrl: signaturePng ? `data:image/png;base64,${fromByteArray(signaturePng)}` : null,
+      });
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        const url = URL.createObjectURL(new Blob([pdfBytes], { type: "application/pdf" }));
+        const opened = window.open(url, "_blank", "noopener,noreferrer");
+        if (!opened) {
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `informe-${ticket.number || id}.pdf`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        }
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        throw new Error("En móvil envía el informe primero para abrir/descargar el PDF.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo generar la vista previa del PDF");
+    } finally {
+      setPreviewingPdf(false);
     }
   }
 
@@ -361,7 +451,8 @@ export default function CierreConformidad() {
             <Text style={styles.successSub}>Gracias. El servicio quedó registrado correctamente.</Text>
           </Animated.View>
         </View>
-        <Animated.View style={{ opacity: content }}>
+        <Animated.View style={{ opacity: content, gap: 12 }}>
+          <OpenReportPdfButton ticketId={id} />
           <Pressable
             onPress={() => {
               navigation.getParent()?.setOptions({ tabBarStyle: defaultTabBar });
@@ -421,6 +512,36 @@ export default function CierreConformidad() {
         </>
       ) : null}
 
+      {paymentMethod && paymentMethod !== "No Pago" ? (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.label}>Comprobante de pago (opcional)</Text>
+          {paymentProof ? (
+            <View style={styles.thumbWrap}>
+              <Image
+                source={{ uri: paymentProof.preview, headers: paymentProof.headers }}
+                style={styles.thumb}
+              />
+              <Pressable
+                onPress={clearPaymentProof}
+                style={styles.removeBtn}
+                accessibilityLabel="Eliminar comprobante de pago"
+              >
+                <Icon name="close" size={16} color="#fff" />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => void pickPaymentProof()}
+              style={[styles.addPhoto, { width: "100%", height: 76, flexDirection: "row", gap: 8 }]}
+              disabled={busy}
+            >
+              <Icon name="receipt-long" size={24} color={stitch.secondary} />
+              <Text style={styles.addPhotoText}>Subir foto de comprobante</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
+
       <Text style={styles.label}>
         Evidencia fotográfica ({photos.length}/{MAX_PHOTOS})
       </Text>
@@ -476,6 +597,14 @@ export default function CierreConformidad() {
       )}
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      <OutlineButton
+        title={previewingPdf ? "Generando vista previa…" : "Vista previa / Imprimir PDF"}
+        onPress={() => {
+          if (busy || previewingPdf || !report) return;
+          void previewPdf();
+        }}
+      />
 
       <ConfirmActionButton
         title="Finalizar servicio y enviar informe"

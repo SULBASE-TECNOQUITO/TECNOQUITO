@@ -1,8 +1,8 @@
 const visitOrder = ["requested", "scheduled", "en_route", "on_site", "completed"] as const;
 const supplyOrder = ["requested", "preparing", "dispatched", "delivered"] as const;
 
-/** Ventana en que el cliente puede modificar el pedido tras crearlo. */
-export const CLIENT_EDIT_WINDOW_MS = 30 * 60 * 1000;
+/** Ventana en que el cliente puede adjuntar al pedido tras crearlo (10 min). */
+export const CLIENT_EDIT_WINDOW_MS = 10 * 60 * 1000;
 
 function indexOf(list: readonly string[], value: string): number {
   return list.indexOf(value);
@@ -12,7 +12,7 @@ export function canCancelVisit(status: string): boolean {
   return status === "requested" || status === "scheduled";
 }
 
-/** Cliente: solo mientras sigue en solicitado y dentro de 30 min. */
+/** Cliente: solo mientras sigue en solicitado y dentro de 10 min. */
 export function clientCanEditTicket(input: {
   visitStatus: string | null;
   supplyStatus: string | null;
@@ -48,11 +48,21 @@ export function canTransitionSupply(from: string, to: string): boolean {
   return toIdx === fromIdx + 1;
 }
 
-export type Role = "client" | "technician" | "supervisor";
+export type Role = "client" | "technician" | "admin" | "supervisor";
+
+/** Roles con acceso al panel de oficina (/office). */
+export function isOfficeRole(role: string): role is "admin" | "supervisor" {
+  return role === "admin" || role === "supervisor";
+}
+
+/** Superadmin: control exclusivo de configuración, precios, términos, equipo y admins. */
+export function isSuperAdmin(role: string): boolean {
+  return role === "supervisor";
+}
 
 /** Quién puede pedir esa transición. La máquina de estados se valida aparte. */
 export function roleAllowsTransition(role: Role, from: string, to: string, kind: "visit" | "supply"): boolean {
-  if (role === "supervisor") return true;
+  if (isOfficeRole(role)) return true;
   if (role === "client") return to === "cancelled";
   if (role === "technician" && kind === "visit") {
     return to !== "cancelled" && to !== "scheduled" && from !== "requested";

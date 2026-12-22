@@ -1,4 +1,5 @@
 import { forbid, type Actor } from "./authz";
+import { isOfficeRole } from "./domain/ticket";
 import { operationalRetire, retireEligibility } from "./operational-retire";
 import { checkoutDetail, checkoutStock, savePrinterCheckout } from "./printer-checkout";
 import { notifyUsers } from "./push";
@@ -10,7 +11,7 @@ async function notifyPrinterAssignment(
   try {
     const [company, supervisors, clients] = await Promise.all([
       env.DB.prepare(`select name from companies where id = ?`).bind(opts.companyId).first<{ name: string }>(),
-      env.DB.prepare(`select id from "user" where role = 'supervisor' and active = 1`).all<{ id: string }>(),
+      env.DB.prepare(`select id from "user" where role in ('supervisor', 'admin') and active = 1`).all<{ id: string }>(),
       env.DB.prepare(
         `select cu.user_id as id
          from company_users cu
@@ -202,7 +203,7 @@ async function saveRentalReceipt(
 export async function handlePrinterRentals(request: Request, env: Env, actor: Actor) {
   const db = env.DB;
   const url = new URL(request.url);
-  if (actor.role !== "supervisor") return forbid();
+  if (!isOfficeRole(actor.role)) return forbid();
   const action = url.searchParams.get("action");
   if (request.method === "GET" && action === "checkout-stock") return checkoutStock(db);
   if (request.method === "GET" && action === "checkout-detail") {

@@ -599,7 +599,10 @@ export function ProfileScreen({
         deviceToken = stored || `web:${me.id}:${randomUUID().slice(0, 8)}`;
         localStorage.setItem(webPushPrefKey(me.id), deviceToken);
         if (typeof Notification !== "undefined" && Notification.permission === "default") {
-          await Notification.requestPermission().catch(() => "denied");
+          await Promise.race([
+            Notification.requestPermission().catch(() => "denied"),
+            new Promise((resolve) => setTimeout(resolve, 2000)),
+          ]);
         }
       }
       const next = await setMyNotifications(token, {

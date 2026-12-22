@@ -43,7 +43,7 @@ import { ConfirmActionButton } from "../../src/confirm-action-button";
 import { cardShadow, radius, space, stitch, type } from "../../src/theme";
 
 type Step = "sede" | "equipo" | "form" | "resumen" | "exito";
-type ServiceKind = "corrective" | "supplies";
+type ServiceKind = "preventive" | "corrective" | "supplies";
 type LocalPhoto = PickedPhoto & { id: string; preview: string };
 
 const WORK_HOURS = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
@@ -146,7 +146,9 @@ function formatGuideDate(isoDate: string): string {
 }
 
 function kindLabel(kind: ServiceKind) {
-  return kind === "supplies" ? "Insumos" : "Visita técnica";
+  if (kind === "supplies") return "Insumos";
+  if (kind === "preventive") return "Mantenimiento preventivo";
+  return "Mantenimiento correctivo";
 }
 
 function textOrDash(raw: unknown): string {
@@ -188,6 +190,10 @@ export default function Servicios() {
   const [kind, setKind] = useState<ServiceKind>("corrective");
   const [notes, setNotes] = useState("");
   const [urgent, setUrgent] = useState(false);
+  const [contactName, setContactName] = useState("");
+  const [contactTitle, setContactTitle] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactNotes, setContactNotes] = useState("");
   const [immediateShip, setImmediateShip] = useState(false);
   const [preferredDate, setPreferredDate] = useState(todayLocal());
   const [preferredTime, setPreferredTime] = useState("");
@@ -243,10 +249,11 @@ export default function Servicios() {
       opacity: 0,
       position: "absolute" as const,
     };
-    let nav: { getParent?: () => unknown; setOptions?: (o: object) => void } | null = navigation as never;
+    type NavLike = { getParent?: () => NavLike | undefined; setOptions?: (o: object) => void };
+    let nav: NavLike | null = navigation as unknown as NavLike;
     for (let i = 0; i < 4 && nav; i++) {
       nav.setOptions?.({ tabBarStyle: hidden ? hiddenStyle : defaultTabBar });
-      nav = (typeof nav.getParent === "function" ? (nav.getParent() as typeof nav) : null) ?? null;
+      nav = typeof nav.getParent === "function" ? nav.getParent() ?? null : null;
     }
   }
 
@@ -403,6 +410,14 @@ export default function Servicios() {
     [locations, locationId],
   );
 
+  useEffect(() => {
+    if (!selectedLocation) return;
+    setContactName(String(selectedLocation.access_contact ?? "").trim());
+    setContactTitle(String(selectedLocation.access_contact_title ?? "").trim());
+    setContactPhone(String(selectedLocation.phone ?? "").trim());
+    setContactNotes(String(selectedLocation.notes ?? "").trim());
+  }, [selectedLocation]);
+
   const equipmentAtSede = useMemo(
     () => equipment.filter((row) => String(row.location_id ?? "") === locationId),
     [equipment, locationId],
@@ -467,11 +482,15 @@ export default function Servicios() {
       setError(`Ya hay una solicitud activa (${activeTicket.number}). Finalízala antes de pedir otra.`);
       return;
     }
-    if (!notes.trim()) {
-      setError(kind === "supplies" ? "Indica qué insumos necesitas" : "Cuéntanos qué ocurre");
+    if (kind === "corrective" && !notes.trim()) {
+      setError("Describe qué error está presentando tu equipo");
       return;
     }
-    if (kind === "corrective") {
+    if (kind === "supplies" && !notes.trim()) {
+      setError("Indica qué insumos necesitas");
+      return;
+    }
+    if (kind === "corrective" || kind === "preventive") {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
         setError("Elige una fecha preferida");
         return;
@@ -485,6 +504,10 @@ export default function Servicios() {
         return;
       }
     }
+    if (!contactName.trim() || !contactPhone.trim()) {
+      setError("Persona de contacto y teléfono son obligatorios");
+      return;
+    }
     goStep("resumen");
   }
 
@@ -497,56 +520,59 @@ export default function Servicios() {
     }
     setBusy(true);
     setError("");
+    const baseNote =
+      notes.trim() ||
+      (kind === "preventive" ? "Mantenimiento preventivo programado (equipo operando con normalidad)." : "");
     const extras =
-      kind === "corrective"
-        ? `Preferencia de visita (solo guía): ${formatGuideDate(preferredDate)} ${preferredTime}. La fecha y hora finales las confirma TecnoQuito.`
-        : `Envío inmediato: ${immediateShip ? "Sí" : "No"}.`;
-    const fullNotes = `${notes.trim()}\n\n${extras}`;
+      kind === "supplies"
+        ? `Envío inmediato: ${immediateShip ? "Sí" : "No"}.`
+        : `Preferencia de visita (solo guía): ${formatGuideDate(preferredDate)} ${preferredTime}. La fecha y hora finales las confirma TecnoQuito.`;
+    const fullNotes = `${baseNote}\n\n${extras}`;
     try {
       const createdTicket = await createTicket(token, {
         companyId: String(selectedLocation.company_id),
         locationId: String(selectedLocation.id),
         equipmentId: String(selectedEquipment.id),
-      type: kind,
+        type: kind,
         notes: fullNotes,
         urgency:
-          kind === "corrective"
-            ? urgent
-              ? "urgent"
-              : "normal"
-            : immediateShip
-              ? "urgent"
-              : "normal",
+          kind === "preventive"
+            ? "normal"
+            : kind === "corrective"
+              ? urgent
+                ? "urgent"
+                : "normal"
+              : immediateShip
+                ? "urgent"
+                : "normal",
+        contactOverride: {
+          accessContact: contactName.trim(),
+          accessContactTitle: contactTitle.trim(),
+          phone: contactPhone.trim(),
+          notes: contactNotes.trim(),
+        },
       });
-      // Éxito inmediato; las fotos no bloquean la confirmación.
-      const pendingPhotos = photos.slice();
+      if (photos.length > 0) {
+        const results = await Promise.allSettled(
+          photos.map((photo) =>
+            uploadTicketRequestPhoto(
+              token,
+              createdTicket.id,
+              photo.file,
+              photo.contentType,
+            ),
+          ),
+        );
+        const keys = results
+          .filter((row): row is PromiseFulfilledResult<string> => row.status === "fulfilled")
+          .map((row) => row.value);
+        if (keys.length > 0) {
+          await setTicketRequestPhotos(token, createdTicket.id, keys).catch(() => {});
+        }
+      }
       setCreated(createdTicket);
       setStep("exito");
       setBusy(false);
-
-      if (pendingPhotos.length > 0) {
-        void (async () => {
-          const results = await Promise.allSettled(
-            pendingPhotos.map((photo) =>
-              uploadTicketRequestPhoto(
-                token,
-                createdTicket.id,
-                photo.file,
-                photo.contentType,
-              ),
-            ),
-          );
-          const keys = results
-            .filter((row): row is PromiseFulfilledResult<string> => row.status === "fulfilled")
-            .map((row) => row.value);
-          if (keys.length === 0) return;
-          try {
-            await setTicketRequestPhotos(token, createdTicket.id, keys);
-          } catch {
-            /* solicitud ya creada; fotos opcionales */
-          }
-        })();
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear la solicitud");
       setBusy(false);
@@ -609,6 +635,10 @@ export default function Servicios() {
             <Text style={styles.successHeroTitle}>Solicitud enviada</Text>
             <Text style={styles.successSub}>Número {created.number}</Text>
             <Text style={styles.successSub}>Te avisaremos cuando un técnico esté en camino.</Text>
+            <PrimaryButton
+              title="Continuar"
+              onPress={() => router.replace(`/client/ticket/${encodeURIComponent(created.id)}`)}
+            />
           </Animated.View>
         </View>
       </View>
@@ -769,37 +799,75 @@ export default function Servicios() {
             </Card>
           ) : null}
 
-          <Text style={styles.label}>Tipo</Text>
+          <Text style={styles.label}>¿Qué necesitas?</Text>
+          <Pressable
+            onPress={() => {
+              setKind("preventive");
+              setUrgent(false);
+            }}
+            style={({ pressed }) => pressed && { opacity: 0.92 }}
+          >
+            <Card style={[styles.optionCard, kind === "preventive" && styles.optionOn]}>
+              <View style={styles.optionRow}>
+                <View style={[styles.kindIcon, kind === "preventive" && styles.kindIconOn]}>
+                  <Icon name="verified" size={26} color={kind === "preventive" ? stitch.primary : stitch.secondary} />
+                </View>
+                <View style={styles.optionBody}>
+                  <Text style={styles.optionTitle}>Mantenimiento preventivo</Text>
+                  <Text style={styles.optionSub}>Mi máquina está funcionando bien, solo necesito mantenimiento preventivo.</Text>
+                </View>
+                {kind === "preventive" ? <Icon name="check-circle" size={22} color={stitch.primary} /> : null}
+              </View>
+            </Card>
+          </Pressable>
           <Pressable onPress={() => setKind("corrective")} style={({ pressed }) => pressed && { opacity: 0.92 }}>
             <Card style={[styles.optionCard, kind === "corrective" && styles.optionOn]}>
               <View style={styles.optionRow}>
                 <View style={[styles.kindIcon, kind === "corrective" && styles.kindIconOn]}>
                   <Icon name="build" size={26} color={kind === "corrective" ? stitch.primary : stitch.secondary} />
                 </View>
-                <Text style={styles.optionTitle}>Visita técnica</Text>
+                <View style={styles.optionBody}>
+                  <Text style={styles.optionTitle}>Mantenimiento correctivo</Text>
+                  <Text style={styles.optionSub}>Mi máquina está presentando un error o falla.</Text>
+                </View>
                 {kind === "corrective" ? <Icon name="check-circle" size={22} color={stitch.primary} /> : null}
               </View>
             </Card>
           </Pressable>
-          <Pressable onPress={() => setKind("supplies")} style={({ pressed }) => pressed && { opacity: 0.92 }}>
+          <Pressable
+            onPress={() => {
+              setKind("supplies");
+              setUrgent(false);
+            }}
+            style={({ pressed }) => pressed && { opacity: 0.92 }}
+          >
             <Card style={[styles.optionCard, kind === "supplies" && styles.optionOn]}>
               <View style={styles.optionRow}>
                 <View style={[styles.kindIcon, kind === "supplies" && styles.kindIconOn]}>
                   <Icon name="inventory-2" size={26} color={kind === "supplies" ? stitch.primary : stitch.secondary} />
                 </View>
-                <Text style={styles.optionTitle}>Insumos</Text>
+                <View style={styles.optionBody}>
+                  <Text style={styles.optionTitle}>Insumos</Text>
+                  <Text style={styles.optionSub}>Necesito tóner u otros suministros.</Text>
+                </View>
                 {kind === "supplies" ? <Icon name="check-circle" size={22} color={stitch.primary} /> : null}
               </View>
             </Card>
           </Pressable>
 
-          {kind === "corrective" && typeof selectedLocation?.service_price_cents === "number" ? (
+          {(kind === "corrective" || kind === "preventive") && typeof selectedLocation?.service_price_cents === "number" ? (
             <Text style={styles.optionSub}>
               Precio de referencia de la visita: {new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD" })
                 .format(selectedLocation.service_price_cents / 100)}
             </Text>
           ) : null}
-          <Text style={styles.label}>¿Qué necesitas?</Text>
+          <Text style={styles.label}>
+            {kind === "corrective"
+              ? "¿Qué error está presentando tu equipo?"
+              : kind === "preventive"
+                ? "Comentarios adicionales (opcional)"
+                : "¿Qué insumos necesitas?"}
+          </Text>
           <TextInput
             style={[styles.input, styles.multiline]}
             value={notes}
@@ -809,22 +877,26 @@ export default function Servicios() {
             }}
             placeholder={
               kind === "supplies"
-                ? "Ej. Toner negro y cyan, queda para 1 día"
-                : "Ej. No imprime en color desde esta mañana"
+                ? "Ej. Tóner negro y cyan, queda para 1 día"
+                : kind === "preventive"
+                  ? "Ej. Limpieza general y revisión de rodillos"
+                  : "Ej. Me está saliendo rayas amarillas o no imprime"
             }
             placeholderTextColor={stitch.secondary}
             multiline
           />
 
-          {kind === "corrective" ? (
+          {kind === "corrective" || kind === "preventive" ? (
             <>
-              <Pressable
-                onPress={() => setUrgent((value) => !value)}
-                style={[styles.urgentRow, urgent && styles.urgentOn]}
-              >
-                <Icon name={urgent ? "check-box" : "check-box-outline-blank"} size={22} color={stitch.primary} />
-                <Text style={styles.urgentText}>Marcar como urgente</Text>
-              </Pressable>
+              {kind === "corrective" ? (
+                <Pressable
+                  onPress={() => setUrgent((value) => !value)}
+                  style={[styles.urgentRow, urgent && styles.urgentOn]}
+                >
+                  <Icon name={urgent ? "check-box" : "check-box-outline-blank"} size={22} color={stitch.primary} />
+                  <Text style={styles.urgentText}>Marcar como urgente</Text>
+                </Pressable>
+              ) : null}
 
               <Text style={styles.label}>Fecha preferida</Text>
               <NativeDateInput
@@ -861,6 +933,41 @@ export default function Servicios() {
               ) : null}
             </>
           )}
+
+          <Text style={styles.label}>Persona de contacto *</Text>
+          <TextInput
+            style={styles.input}
+            value={contactName}
+            onChangeText={setContactName}
+            placeholder="Nombre de quien atiende"
+            placeholderTextColor={stitch.secondary}
+          />
+          <Text style={styles.label}>Cargo</Text>
+          <TextInput
+            style={styles.input}
+            value={contactTitle}
+            onChangeText={setContactTitle}
+            placeholder="Ej. Recepcionista, Contadora"
+            placeholderTextColor={stitch.secondary}
+          />
+          <Text style={styles.label}>Teléfono *</Text>
+          <TextInput
+            style={styles.input}
+            value={contactPhone}
+            onChangeText={setContactPhone}
+            keyboardType="phone-pad"
+            placeholder="Ej. 0991234567"
+            placeholderTextColor={stitch.secondary}
+          />
+          <Text style={styles.label}>Observaciones</Text>
+          <TextInput
+            style={[styles.input, styles.multiline]}
+            value={contactNotes}
+            onChangeText={setContactNotes}
+            placeholder="Guardia, portería, piso o referencias"
+            placeholderTextColor={stitch.secondary}
+            multiline
+          />
 
           <Text style={styles.label}>Fotos (opcional, máx. 6)</Text>
           <View style={styles.photoRow}>
@@ -915,19 +1022,19 @@ export default function Servicios() {
             <Text style={styles.summaryLine}>{String(selectedLocation?.label || "—")}</Text>
             <Text style={styles.optionSub}>{String(selectedLocation?.address || "")}</Text>
 
-            <Text style={[styles.summaryLabel, styles.summaryGap]}>Contacto de acceso</Text>
-            <Text style={styles.summaryLine}>{textOrDash(selectedLocation?.access_contact)}</Text>
+            <Text style={[styles.summaryLabel, styles.summaryGap]}>Persona de contacto</Text>
+            <Text style={styles.summaryLine}>{textOrDash(contactName)}</Text>
 
-            <Text style={[styles.summaryLabel, styles.summaryGap]}>Cargo del contacto</Text>
+            <Text style={[styles.summaryLabel, styles.summaryGap]}>Cargo</Text>
             <Text style={styles.summaryLine}>
-              {textOrDash(selectedLocation?.access_contact_title)}
+              {textOrDash(contactTitle)}
             </Text>
 
             <Text style={[styles.summaryLabel, styles.summaryGap]}>Teléfono</Text>
-            <Text style={styles.summaryLine}>{displayPhone(selectedLocation?.phone)}</Text>
+            <Text style={styles.summaryLine}>{displayPhone(contactPhone)}</Text>
 
-            <Text style={[styles.summaryLabel, styles.summaryGap]}>Notas de acceso</Text>
-            <Text style={styles.summaryDetail}>{textOrDash(selectedLocation?.notes)}</Text>
+            <Text style={[styles.summaryLabel, styles.summaryGap]}>Observaciones</Text>
+            <Text style={styles.summaryDetail}>{textOrDash(contactNotes)}</Text>
 
             <Text style={[styles.summaryLabel, styles.summaryGap]}>Ubicación</Text>
             {hasLocationPin ? (
@@ -961,7 +1068,7 @@ export default function Servicios() {
             <Text style={[styles.summaryLabel, styles.summaryGap]}>Detalle</Text>
             <Text style={styles.summaryDetail}>{notes.trim() || "—"}</Text>
 
-            {kind === "corrective" ? (
+            {kind === "corrective" || kind === "preventive" ? (
               <>
                 <Text style={[styles.summaryLabel, styles.summaryGap]}>Preferencia de visita</Text>
                 <Text style={styles.summaryLine}>

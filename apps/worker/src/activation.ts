@@ -18,7 +18,7 @@ export async function sendActivationLink(
     userId: string;
     email: string;
     name: string;
-    kind: "invite-technician" | "invite-client" | "reset";
+    kind: "invite-technician" | "invite-client" | "invite-admin" | "reset";
     /** Horas de validez del enlace. */
     expiresInHours?: number;
   },
@@ -48,7 +48,12 @@ export async function sendActivationLink(
     return;
   }
 
-  const roleLabel = opts.kind === "invite-technician" ? "técnico" : "cliente";
+  const roleLabel =
+    opts.kind === "invite-technician"
+      ? "técnico"
+      : opts.kind === "invite-admin"
+        ? "administrador"
+        : "cliente";
   await queueMailWithLink(env, opts.email, "Activa tu cuenta TecnoQuito", {
     title: "Activa tu cuenta",
     preheader: `Tu cuenta de ${roleLabel} en TecnoQuito ya está lista.`,

@@ -3,8 +3,18 @@ import { CatalogOptionCards } from "../../../src/catalog-option-cards";
 import { Screen } from "../../../src/chrome";
 
 const destinations = [
-  { title: "Registrar artículos", icon: "post-add", path: "/office/catalogo/productos" },
-  { title: "Registrar Inventario", icon: "qr-code-scanner", path: "/office/catalogo/inventario" },
+  {
+    title: "Registrar artículos",
+    subtitle: "Crea un modelo o producto nuevo (SKU, foto, precio).",
+    icon: "post-add",
+    path: "/office/catalogo/productos",
+  },
+  {
+    title: "Registrar Inventario",
+    subtitle: "Suma unidades o escanea series de un artículo ya creado.",
+    icon: "qr-code-scanner",
+    path: "/office/catalogo/inventario",
+  },
   { title: "Registrar egreso", icon: "outbox", path: "/office/catalogo/egreso" },
   { title: "Renovaciones y devoluciones", icon: "autorenew", path: "/office/catalogo/ciclo" },
   { title: "Buscador", icon: "auto-awesome", path: "/office/catalogo/buscador" },
@@ -15,11 +25,11 @@ const destinations = [
 export default function Catalogo() {
   return (
     <Screen>
-      <CatalogOptionCards options={destinations.map(({ title, icon, image, path }) => ({
-        title,
-        icon,
-        image,
-        onPress: () => router.push(path),
+      <CatalogOptionCards options={destinations.map((item) => ({
+        title: item.title,
+        subtitle: "subtitle" in item ? item.subtitle : undefined,
+        icon: item.icon,
+        onPress: () => router.push(item.path),
       }))} />
     </Screen>
   );

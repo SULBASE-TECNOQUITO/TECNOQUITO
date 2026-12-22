@@ -81,6 +81,12 @@ export default function InformeDetalle() {
       {!report && !error ? <Text style={styles.meta}>Cargando…</Text> : null}
 
       <VisitTimeline events={events} />
+      {report?.payment_proof_key ? (
+        <View style={{ gap: 6, marginBottom: 12 }}>
+          <Text style={styles.meta}>Comprobante de pago</Text>
+          <ProtectedPhotoEvidence token={photoToken} photoKeys={JSON.stringify([report.payment_proof_key])} />
+        </View>
+      ) : null}
       <ProtectedPhotoEvidence token={photoToken} photoKeys={report?.photos_json} />
       {hasPdf && ticketId ? <OpenReportPdfButton key={ticketId} ticketId={ticketId} /> : null}
     </Screen>

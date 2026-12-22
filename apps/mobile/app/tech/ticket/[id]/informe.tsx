@@ -30,7 +30,7 @@ const MAINTENANCE_ITEMS = [
 ] as const;
 
 const TONER_KEYS = ["BK", "C", "M", "Y"] as const;
-const TONER_LEVELS = ["Alto", "Medio", "Bajo", "Vacío"] as const;
+const TONER_LEVELS = ["Vacío", "20%", "40%", "60%", "80%", "100%"] as const;
 const TONER_TYPES = ["Originales", "Compatible"] as const;
 
 function firstImageKey(raw?: string | null): string | null {

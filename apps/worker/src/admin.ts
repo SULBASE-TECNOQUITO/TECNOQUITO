@@ -405,5 +405,133 @@ export async function handleAdmin(request: Request, env: Env): Promise<Response 
     return json(200, { linked: ok });
   }
 
+  if (request.method === "GET" && path === "/v1/admin/admins") {
+    const supervisor = await requireSupervisor(env, request);
+    if (!supervisor) return json(403, { error: "forbidden" });
+    const { results } = await env.DB.prepare(
+      `select id, name, email, phone, emailVerified, active, createdAt
+       from "user"
+       where role = 'admin'
+       order by active desc, name collate nocase`,
+    ).all<{
+      id: string;
+      name: string;
+      email: string;
+      phone: string | null;
+      emailVerified: number | boolean;
+      active: number | boolean;
+      createdAt: string;
+    }>();
+    return json(200, {
+      admins: results.map((row) => ({
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        phone: row.phone,
+        emailVerified: Boolean(row.emailVerified),
+        active: Boolean(row.active),
+        createdAt: row.createdAt,
+      })),
+    });
+  }
+
+  if (request.method === "POST" && path === "/v1/admin/admins") {
+    const supervisor = await requireSupervisor(env, request);
+    if (!supervisor) return json(403, { error: "forbidden" });
+    const body = (await request.json().catch(() => null)) as {
+      name?: string;
+      email?: string;
+      phone?: string | null;
+    } | null;
+    const name = body?.name?.trim() ?? "";
+    const email = body?.email?.trim().toLowerCase() ?? "";
+    if (name.length < 2 || !email.includes("@")) {
+      return json(400, { error: "Nombre y correo válidos son obligatorios" });
+    }
+    const phoneResult = normalizeContactPhone(body?.phone, false);
+    if (!phoneResult.ok) return json(400, { error: phoneResult.error });
+    const phone = phoneResult.phone;
+
+    const existing = await env.DB.prepare(`select id from "user" where lower(email) = ?`)
+      .bind(email)
+      .first<{ id: string }>();
+    if (existing) {
+      return json(409, { error: "Ya existe una cuenta registrada con ese correo" });
+    }
+
+    const ctx = await supervisor.auth.$context;
+    const password = await ctx.password.hash(`${crypto.randomUUID()}${crypto.randomUUID()}`);
+    const user = await ctx.internalAdapter.createUser(
+      {
+        email,
+        name,
+        role: "admin",
+        phone,
+        emailVerified: false,
+        active: true,
+      },
+      { method: "admin" },
+    );
+    await ctx.internalAdapter.createAccount({
+      userId: user.id,
+      accountId: user.id,
+      providerId: "credential",
+      password,
+    });
+
+    let inviteOk = true;
+    let message = "Administrador creado. Se envió el correo de activación.";
+    try {
+      await sendActivationLink(env, supervisor.auth, {
+        userId: user.id,
+        email,
+        name,
+        kind: "invite-admin",
+      });
+    } catch {
+      inviteOk = false;
+      message = "Administrador creado, pero no se pudo enviar el correo de activación.";
+    }
+
+    await writeAudit(env, {
+      actorId: supervisor.id,
+      action: "admin_create",
+      targetUserId: user.id,
+      meta: { email },
+    });
+
+    return json(201, {
+      id: user.id,
+      name,
+      email,
+      phone,
+      emailVerified: false,
+      active: true,
+      inviteOk,
+      message,
+    });
+  }
+
+  const adminOne = path.match(/^\/v1\/admin\/admins\/([^/]+)$/);
+  if (request.method === "PATCH" && adminOne) {
+    const supervisor = await requireSupervisor(env, request);
+    if (!supervisor) return json(403, { error: "forbidden" });
+    const userId = decodeURIComponent(adminOne[1]!);
+    const user = await loadUser(env, userId);
+    if (!user || user.role !== "admin") return json(404, { error: "not_found" });
+    const body = (await request.json().catch(() => null)) as { active?: boolean } | null;
+    if (typeof body?.active !== "boolean") return json(400, { error: "invalid_body" });
+    const now = new Date().toISOString();
+    await env.DB.prepare(`update "user" set active = ?, updatedAt = ? where id = ?`)
+      .bind(body.active ? 1 : 0, now, userId)
+      .run();
+    await writeAudit(env, {
+      actorId: supervisor.id,
+      action: body.active ? "admin_enable" : "admin_disable",
+      targetUserId: userId,
+    });
+    return json(200, { id: userId, active: body.active });
+  }
+
   return null;
 }

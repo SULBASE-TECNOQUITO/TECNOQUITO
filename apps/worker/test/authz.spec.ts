@@ -122,4 +122,130 @@ describe("visibilidad", () => {
     expect(await env.DB.prepare("select count(*) as n from ticket_events where status = 'equipment_corrected'").first()).toEqual({ n: 1 });
     expect((await request("t1/report"))?.status).toBe(200);
   });
+
+  it("rechaza preventivo urgente, permite al cliente agregar equipo propio y evita duplicar notificaciones de ruta", async () => {
+    const client = { id: "cli", role: "client", email: "c@example.com" } as const;
+    const supervisor = { id: "sup", role: "supervisor", email: "s@example.com" } as const;
+
+    const urgentPreventive = await handleBusiness(
+      new Request("http://example.com/v1/tickets", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          companyId: "c1",
+          locationId: "l1",
+          equipmentId: "e1",
+          type: "preventive",
+          urgency: "urgent",
+          notes: "Preventivo de rutina",
+        }),
+      }),
+      env,
+      client,
+    );
+    expect(urgentPreventive?.status).toBe(400);
+
+    const normalPreventive = await handleBusiness(
+      new Request("http://example.com/v1/tickets", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          companyId: "c1",
+          locationId: "l1",
+          equipmentId: "e1",
+          type: "preventive",
+          urgency: "normal",
+          notes: "Preventivo normal",
+        }),
+      }),
+      env,
+      client,
+    );
+    expect(normalPreventive?.status).toBe(201);
+    const createdPrev = (await normalPreventive!.json()) as { id: string };
+
+    const editUrgent = await handleBusiness(
+      new Request(`http://example.com/v1/tickets/${createdPrev.id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ urgency: "urgent", notes: "Cambio a urgente" }),
+      }),
+      env,
+      client,
+    );
+    expect(editUrgent?.status).toBe(400);
+
+    // Cliente agrega su propia impresora y bloquea series del inventario.
+    await env.DB.prepare(
+      `insert or ignore into catalog_inventory_units (serial, product_id, in_stock)
+       values ('INV-OWN-9', (select id from catalog_products where category_id = 'impresoras' limit 1), 1)`,
+    ).run();
+
+    const blockedInv = await handleBusiness(
+      new Request("http://example.com/v1/companies/c1/equipment", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ locationId: "l1", modelId: "m1", serial: "INV-OWN-9" }),
+      }),
+      env,
+      client,
+    );
+    expect(blockedInv?.status).toBe(409);
+
+    const ownEq = await handleBusiness(
+      new Request("http://example.com/v1/companies/c1/equipment", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ locationId: "l1", modelId: "m1", serial: "OWN-CLI-99" }),
+      }),
+      env,
+      client,
+    );
+    expect(ownEq?.status).toBe(201);
+
+    // Publicar dos grupos para el mismo técnico en el mismo día: solo 1 notificación "Ruta asignada".
+    // Republicar el mismo día envía "Ruta actualizada" en vez de duplicar "Ruta asignada".
+    const now = "2026-12-22T12:00:00.000Z";
+    await env.DB.batch([
+      env.DB.prepare(
+        `insert into tickets (id, number, type, company_id, location_id, equipment_id, visit_status, created_at, updated_at) values
+         ('tr1', 'R1', 'corrective', 'c1', 'l1', 'e1', 'requested', ?, ?),
+         ('tr2', 'R2', 'corrective', 'c2', 'l2', 'e2', 'requested', ?, ?)`,
+      ).bind(now, now, now, now),
+    ]);
+
+    const publish = (ticketGroups: { id: string; technicianId: string; ticketIds: string[] }[]) =>
+      handleBusiness(
+        new Request("http://example.com/v1/routes/publish", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ date: "2026-12-24", groups: ticketGroups }),
+        }),
+        env,
+        supervisor,
+      );
+
+    expect(
+      (await publish([
+        { id: "g1", technicianId: "tec", ticketIds: ["tr1"] },
+        { id: "g2", technicianId: "tec", ticketIds: ["tr2"] },
+      ]))?.status,
+    ).toBe(200);
+
+    const firstNotifs = await env.DB.prepare(
+      `select title from notifications where user_id = 'tec' and kind = 'route_assigned' order by created_at asc`,
+    ).all<{ title: string }>();
+    expect(firstNotifs.results).toEqual([{ title: "Ruta asignada" }]);
+
+    expect(
+      (await publish([{ id: "g1", technicianId: "tec", ticketIds: ["tr1", "tr2"] }]))?.status,
+    ).toBe(200);
+
+    const secondNotifs = await env.DB.prepare(
+      `select kind, title from notifications where user_id = 'tec' and kind in ('route_assigned', 'route_updated')`,
+    ).all<{ kind: string; title: string }>();
+    expect(secondNotifs.results).toHaveLength(2);
+    expect(secondNotifs.results.filter((r) => r.title === "Ruta asignada")).toHaveLength(1);
+    expect(secondNotifs.results.filter((r) => r.title === "Ruta actualizada")).toHaveLength(1);
+  });
 });

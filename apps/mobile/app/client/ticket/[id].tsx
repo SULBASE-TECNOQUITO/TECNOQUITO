@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
+  authHeaders,
   loadTicketLiveLocation,
   loadTicketReport,
   loadTickets,
@@ -49,7 +50,7 @@ function equipmentImageKey(ticket: Ticket): string | null {
   return null;
 }
 
-const EDIT_WINDOW_MS = 30 * 60 * 1000;
+const EDIT_WINDOW_MS = 10 * 60 * 1000;
 
 function isStillRequested(ticket: Ticket): boolean {
   return ticket.visit_status === "requested" || ticket.supply_status === "requested";
@@ -87,6 +88,7 @@ export default function ClientTicket() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [mediaToken, setMediaToken] = useState<string | null>(null);
+  const [webPhotoBlobs, setWebPhotoBlobs] = useState<Record<string, string>>({});
   const mediaHeaders = mediaToken ? { Authorization: `Bearer ${mediaToken}` } : undefined;
   const [events, setEvents] = useState<TicketEvent[]>([]);
   const [message, setMessage] = useState("");
@@ -123,7 +125,7 @@ export default function ClientTicket() {
   const reload = useCallback(async () => {
     const token = await readToken();
     if (!token || !id) return;
-    if (Platform.OS !== "web") setMediaToken(token);
+    setMediaToken(token);
     try {
       const list = await loadTickets(token);
       const found = list.tickets.find((row) => row.id === id) ?? null;
@@ -217,10 +219,45 @@ export default function ClientTicket() {
     if (ticket && !isEditable(ticket, nowMs)) setEditing(false);
   }, [ticket, nowMs]);
 
-  const photoUrls = useMemo(
-    () => (editing ? photosDraft : parseRequestPhotos(ticket?.request_photos_json)).map((key) => mediaObjectUrl(key)),
+  const activePhotoKeys = useMemo(
+    () => (editing ? photosDraft : parseRequestPhotos(ticket?.request_photos_json)),
     [editing, photosDraft, ticket?.request_photos_json],
   );
+
+  // En web <img> no manda headers Authorization; descargamos con Bearer a blob URLs locales.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !mediaToken) return;
+    const allKeys = [...activePhotoKeys, ...(ticket?.delivery_photo_key ? [ticket.delivery_photo_key] : [])];
+    const missing = allKeys.filter((k) => k && !webPhotoBlobs[k]);
+    if (missing.length === 0) return;
+    let alive = true;
+    void (async () => {
+      const next: Record<string, string> = {};
+      for (const key of missing) {
+        try {
+          const res = await fetch(mediaObjectUrl(key), { headers: authHeaders(mediaToken) });
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          next[key] = URL.createObjectURL(blob);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (alive && Object.keys(next).length > 0) {
+        setWebPhotoBlobs((prev) => ({ ...prev, ...next }));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [activePhotoKeys, ticket?.delivery_photo_key, mediaToken, webPhotoBlobs]);
+
+  const photoUriFor = useCallback(
+    (key: string) => (Platform.OS === "web" && webPhotoBlobs[key] ? webPhotoBlobs[key] : mediaObjectUrl(key)),
+    [webPhotoBlobs],
+  );
+
+  const photoUrls = useMemo(() => activePhotoKeys.map(photoUriFor), [activePhotoKeys, photoUriFor]);
   const notesSplit = useMemo(() => splitClientNotes(ticket?.notes), [ticket?.notes]);
   const imageKey = ticket ? equipmentImageKey(ticket) : null;
   const hasCoords =
@@ -269,7 +306,7 @@ export default function ClientTicket() {
       await setTicketRequestPhotos(token, ticket.id, photosDraft);
       markDirty(false);
       setEditing(false);
-      setMessage("Pedido actualizado");
+      setMessage("Información adjuntada al pedido");
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar");
@@ -339,7 +376,7 @@ export default function ClientTicket() {
 
       {showEditCountdown && editRemainingMs > 0 ? (
         <View style={styles.countdownCard}>
-          <Text style={styles.countdownTitle}>Tiempo para modificar</Text>
+          <Text style={styles.countdownTitle}>Tiempo para adjuntar al pedido</Text>
           <Text style={styles.countdownClock}>{formatCountdown(editRemainingMs)}</Text>
         </View>
       ) : null}
@@ -392,7 +429,7 @@ export default function ClientTicket() {
 
             {editing ? (
               <View style={styles.editBlock}>
-                <Text style={styles.blockTitle}>Qué sucede</Text>
+                <Text style={styles.blockTitle}>Adjuntar detalle o insumo</Text>
                 <TextInput
                   value={notesDraft}
                   onChangeText={(value) => {
@@ -401,34 +438,38 @@ export default function ClientTicket() {
                   }}
                   style={[styles.input, styles.multiline]}
                   multiline
-                  placeholder="Describe el problema o lo que necesitas"
+                  placeholder="Agrega detalles adicionales o insumos requeridos"
                   placeholderTextColor={stitch.secondary}
                 />
-                <Text style={styles.blockTitle}>Urgencia</Text>
-                <View style={styles.urgencyRow}>
-                  <Pressable
-                    onPress={() => {
-                      setUrgencyDraft("normal");
-                      markDirty(true);
-                    }}
-                    style={[styles.urgencyChip, urgencyDraft === "normal" ? styles.urgencyChipOn : null]}
-                  >
-                    <Text style={[styles.urgencyText, urgencyDraft === "normal" ? styles.urgencyTextOn : null]}>
-                      Normal
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setUrgencyDraft("urgent");
-                      markDirty(true);
-                    }}
-                    style={[styles.urgencyChip, urgencyDraft === "urgent" ? styles.urgencyChipOn : null]}
-                  >
-                    <Text style={[styles.urgencyText, urgencyDraft === "urgent" ? styles.urgencyTextOn : null]}>
-                      Urgente
-                    </Text>
-                  </Pressable>
-                </View>
+                {ticket.type !== "preventive" ? (
+                  <>
+                    <Text style={styles.blockTitle}>Urgencia</Text>
+                    <View style={styles.urgencyRow}>
+                      <Pressable
+                        onPress={() => {
+                          setUrgencyDraft("normal");
+                          markDirty(true);
+                        }}
+                        style={[styles.urgencyChip, urgencyDraft === "normal" ? styles.urgencyChipOn : null]}
+                      >
+                        <Text style={[styles.urgencyText, urgencyDraft === "normal" ? styles.urgencyTextOn : null]}>
+                          Normal
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          setUrgencyDraft("urgent");
+                          markDirty(true);
+                        }}
+                        style={[styles.urgencyChip, urgencyDraft === "urgent" ? styles.urgencyChipOn : null]}
+                      >
+                        <Text style={[styles.urgencyText, urgencyDraft === "urgent" ? styles.urgencyTextOn : null]}>
+                          Urgente
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </>
+                ) : null}
               </View>
             ) : (
               <View style={styles.explain}>
@@ -533,7 +574,7 @@ export default function ClientTicket() {
               <View style={styles.photos}>
                 {photosDraft.map((key) => (
                   <View key={key} style={styles.photoWrap}>
-                    <Image source={{ uri: mediaObjectUrl(key), headers: mediaHeaders }} style={styles.photo} />
+                    <Image source={{ uri: photoUriFor(key), headers: mediaHeaders }} style={styles.photo} />
                     <Pressable
                       onPress={() => removePhoto(key)}
                       style={styles.photoRemove}
@@ -564,7 +605,7 @@ export default function ClientTicket() {
           {ticket.delivery_photo_key ? (
             <Card style={styles.block}>
               <PhotoEvidence
-                urls={[mediaObjectUrl(ticket.delivery_photo_key)]}
+                urls={[photoUriFor(ticket.delivery_photo_key)]}
                 title="Foto de entrega"
                 headers={mediaHeaders}
               />
@@ -572,13 +613,13 @@ export default function ClientTicket() {
           ) : null}
 
           {canEdit && !editing ? (
-            <PrimaryButton title="Modificar pedido" icon="edit" onPress={startEditing} />
+            <PrimaryButton title="Adjuntar al pedido" icon="add-circle-outline" onPress={startEditing} />
           ) : null}
 
           {editing ? (
             <View style={styles.actions}>
               <PrimaryButton
-                title={busy ? "Guardando…" : "Guardar cambios"}
+                title={busy ? "Guardando…" : "Adjuntar al pedido"}
                 icon="save"
                 onPress={() => void saveEdits()}
                 disabled={busy || !dirty}
@@ -630,7 +671,7 @@ const styles = StyleSheet.create({
     borderColor: stitch.outlineVariant,
   },
   liveMap: { width: "100%", height: "100%" },
-  liveHint: { ...type.bodySm, color: stitch.secondary },
+  liveHint: { ...type.labelSm, color: stitch.secondary },
   back: {
     flexDirection: "row",
     alignItems: "center",
@@ -669,13 +710,13 @@ const styles = StyleSheet.create({
   blockTitle: { ...type.labelMd, color: stitch.onSurface, fontWeight: "700" },
   priorityUrgent: { ...type.labelSm, color: stitch.primary, fontWeight: "700" },
   priorityNormal: { ...type.labelSm, color: stitch.secondary, fontWeight: "600" },
-  metaRow: { flexDirection: "row", alignItems: "center", gap: space.xs },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   meta: { ...type.bodyMd, color: stitch.onSurface, flex: 1 },
-  explain: { gap: 4, paddingTop: space.xs, borderTopWidth: 1, borderTopColor: stitch.outlineVariant },
+  explain: { gap: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: stitch.outlineVariant },
   explainText: { ...type.bodyMd, color: stitch.onSurface },
   clientSchedule: {
     gap: 4,
-    paddingTop: space.xs,
+    paddingTop: 4,
     borderTopWidth: 1,
     borderTopColor: stitch.outlineVariant,
   },
@@ -689,7 +730,7 @@ const styles = StyleSheet.create({
     borderColor: stitch.outlineVariant,
   },
   map: { flex: 1 },
-  mapAddress: { ...type.bodySm, color: stitch.secondary },
+  mapAddress: { ...type.labelSm, color: stitch.secondary },
   countdownCard: {
     gap: 2,
     alignItems: "center",

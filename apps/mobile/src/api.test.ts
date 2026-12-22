@@ -11,9 +11,11 @@ test("el cliente nativo manda el token como Bearer", () => {
 test("cada rol tiene su superficie", () => {
   assert.equal(surfaceFor("client"), "Cliente");
   assert.equal(surfaceFor("technician"), "Técnico");
-  assert.equal(surfaceFor("supervisor"), "Oficina");
+  assert.equal(surfaceFor("admin"), "Administrador");
+  assert.equal(surfaceFor("supervisor"), "Superadmin");
   assert.equal(homeFor("client"), "/client");
   assert.equal(homeFor("technician"), "/tech");
+  assert.equal(homeFor("admin"), "/office");
   assert.equal(homeFor("supervisor"), "/office");
 });
 

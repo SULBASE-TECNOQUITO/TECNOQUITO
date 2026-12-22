@@ -246,6 +246,7 @@ export function acceptMyTerms(
 const roleHome: Record<string, string> = {
   client: "/client",
   technician: "/tech",
+  admin: "/office",
   supervisor: "/office",
 };
 
@@ -284,7 +285,8 @@ export function postAuthRoute(
 const roleLabel: Record<string, string> = {
   client: "Cliente",
   technician: "Técnico",
-  supervisor: "Oficina",
+  admin: "Administrador",
+  supervisor: "Superadmin",
 };
 
 export function surfaceFor(role: string): string {
@@ -541,6 +543,38 @@ export type AdminAccessListItem = {
   contact_active: number | null;
 };
 
+export type AdminAccount = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  emailVerified: boolean;
+  active: boolean;
+  createdAt: string;
+};
+
+export function loadAdmins(token: string): Promise<{ admins: AdminAccount[] }> {
+  return api("/v1/admin/admins", token);
+}
+
+export function createAdminAccount(
+  token: string,
+  body: { name: string; email: string; phone?: string | null },
+): Promise<AdminAccount & { inviteOk: boolean; message: string }> {
+  return api("/v1/admin/admins", token, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function setAdminAccountActive(
+  token: string,
+  userId: string,
+  active: boolean,
+): Promise<{ id: string; active: boolean }> {
+  return api(`/v1/admin/admins/${encodeURIComponent(userId)}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ active }),
+  });
+}
+
 export function loadAdminAccessList(token: string, q = ""): Promise<{ items: AdminAccessListItem[] }> {
   const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
   return api(`/v1/admin/companies/access${query}`, token);
@@ -651,6 +685,17 @@ export function updateLocation(token: string, locationId: string, body: Location
 
 export function deleteLocation(token: string, locationId: string): Promise<void> {
   return api(`/v1/locations/${encodeURIComponent(locationId)}`, token, { method: "DELETE" });
+}
+
+export function createEquipment(
+  token: string,
+  companyId: string,
+  body: EquipmentInput,
+): Promise<{ id: string }> {
+  return api(`/v1/companies/${encodeURIComponent(companyId)}/equipment`, token, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export function updateEquipment(token: string, equipmentId: string, body: EquipmentInput): Promise<{ id: string }> {
@@ -1133,6 +1178,12 @@ export function createTicket(
     urgency?: "normal" | "urgent" | null;
     requestPhotos?: string[] | null;
     scheduledAt?: string | null;
+    contactOverride?: {
+      accessContact?: string;
+      accessContactTitle?: string;
+      phone?: string;
+      notes?: string;
+    };
   },
 ): Promise<{ id: string; number: string }> {
   return api("/v1/tickets", token, { method: "POST", body: JSON.stringify(body) });
@@ -1259,6 +1310,7 @@ export type VisitReport = {
   left_at?: string | null;
   payment_method?: string;
   payment_other?: string;
+  payment_proof_key?: string | null;
   tech_signature_key?: string | null;
   output_docx_key?: string | null;
 };
@@ -1436,6 +1488,7 @@ export function saveTicketReport(
     result?: string;
     paymentMethod?: string;
     paymentOther?: string;
+    paymentProofKey?: string | null;
     outputPdfKey?: string | null;
     submit?: boolean;
   },
