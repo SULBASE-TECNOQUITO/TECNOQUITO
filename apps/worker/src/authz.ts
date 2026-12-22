@@ -1,5 +1,5 @@
 import { createAuth } from "./auth";
-import type { Role } from "./domain/ticket";
+import { isOfficeRole, type Role } from "./domain/ticket";
 
 export type Actor = { id: string; role: Role; email: string };
 
@@ -7,7 +7,7 @@ export async function actorFrom(env: Env, request: Request): Promise<Actor | nul
   const session = await createAuth(env).api.getSession({ headers: request.headers });
   if (!session?.user) return null;
   const role = session.user.role;
-  if (role !== "client" && role !== "technician" && role !== "supervisor") return null;
+  if (role !== "client" && role !== "technician" && role !== "admin" && role !== "supervisor") return null;
   if (session.user.active === false) return null;
   return { id: session.user.id, role, email: session.user.email };
 }
@@ -36,7 +36,7 @@ const ticketJoins = `from tickets t
 
 /** Tickets que este actor puede leer. */
 export async function visibleTickets(db: D1Database, actor: Actor): Promise<Record<string, unknown>[]> {
-  if (actor.role === "supervisor") {
+  if (isOfficeRole(actor.role)) {
     const { results } = await db
       .prepare(`select ${ticketColumns} ${ticketJoins} order by t.created_at desc`)
       .all();

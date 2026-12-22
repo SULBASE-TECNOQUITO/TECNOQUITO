@@ -104,7 +104,7 @@ export function StitchTabBarButton({
 export function AppHeader({ trailing }: { trailing?: ReactNode } = {}) {
   const insets = useSafeAreaInsets();
   const role = currentProfile()?.role;
-  const canNotify = role === "supervisor" || role === "client" || role === "technician";
+  const canNotify = role === "supervisor" || role === "admin" || role === "client" || role === "technician";
   const unread = useUnreadNotifications(canNotify);
 
   return (
@@ -114,7 +114,7 @@ export function AppHeader({ trailing }: { trailing?: ReactNode } = {}) {
         {trailing ?? (
           <Pressable
             onPress={() => {
-              if (role === "supervisor") router.push("/office/notificaciones");
+              if (role === "supervisor" || role === "admin") router.push("/office/notificaciones");
               if (role === "client") router.push("/client/notificaciones");
               if (role === "technician") router.push("/tech/notificaciones");
             }}

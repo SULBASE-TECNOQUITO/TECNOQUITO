@@ -10,6 +10,7 @@ import { buildServiceSheetRendered, clipText, type VisitFacts } from "./domain/r
 import {
   canTransitionSupply,
   canTransitionVisit,
+  isOfficeRole,
   clientCanEditTicket,
   roleAllowsTransition,
 } from "./domain/ticket";
@@ -287,7 +288,7 @@ export async function handleBusiness(
   if (path === "/v1/catalog/inventory") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     return handleInventory(request, env.DB, actor.id);
   }
 
@@ -319,7 +320,7 @@ export async function handleBusiness(
   if (request.method === "POST" && lookupList) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const kind = lookupList[1] as LookupKind;
     const meta = LOOKUP[kind];
     const body = (await request.json().catch(() => null)) as { name?: string } | null;
@@ -352,7 +353,7 @@ export async function handleBusiness(
   if (request.method === "DELETE" && lookupDelete) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const kind = lookupDelete[1] as LookupKind;
     const meta = LOOKUP[kind];
     const id = decodeURIComponent(lookupDelete[2]!);
@@ -621,7 +622,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/catalog/products") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as Parameters<typeof saveCatalogProduct>[1] | null;
     if (!body) return json(400, { error: "invalid_body" });
     return saveCatalogProduct(env, body);
@@ -630,7 +631,7 @@ export async function handleBusiness(
   if (request.method === "PUT" && productOne) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as Parameters<typeof saveCatalogProduct>[1] | null;
     if (!body) return json(400, { error: "invalid_body" });
     return saveCatalogProduct(env, body, decodeURIComponent(productOne[1]!));
@@ -666,7 +667,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/companies") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as {
       name?: string;
       companyType?: "natural" | "juridica";
@@ -842,7 +843,7 @@ export async function handleBusiness(
   if (request.method === "PUT" && companyOne) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const companyId = decodeURIComponent(companyOne[1]!);
     const existing = await env.DB.prepare(`select id from companies where id = ?`).bind(companyId).first();
     if (!existing) return json(404, { error: "not_found" });
@@ -856,7 +857,7 @@ export async function handleBusiness(
     const companyId = decodeURIComponent(companyLocations[1]!);
     const company = await env.DB.prepare(`select id from companies where id = ?`).bind(companyId).first();
     if (!company) return json(404, { error: "not_found" });
-    if (actor.role === "supervisor") {
+    if (isOfficeRole(actor.role)) {
       // ok
     } else if (actor.role === "client") {
       const link = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
@@ -982,7 +983,7 @@ export async function handleBusiness(
       .bind(locationId)
       .first<{ id: string; company_id: string }>();
     if (!existing) return json(404, { error: "not_found" });
-    if (actor.role === "supervisor") {
+    if (isOfficeRole(actor.role)) {
       // ok
     } else if (actor.role === "client") {
       const link = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
@@ -993,7 +994,7 @@ export async function handleBusiness(
       return forbid();
     }
     if (request.method === "DELETE") {
-      if (actor.role !== "supervisor") return forbid();
+      if (!isOfficeRole(actor.role)) return forbid();
       const tickets = await env.DB.prepare(`select count(*) as n from tickets where location_id = ?`)
         .bind(locationId)
         .first<{ n: number }>();
@@ -1076,7 +1077,7 @@ export async function handleBusiness(
       .bind(equipmentId)
       .first<Record<string, unknown>>();
     if (!equipment) return json(404, { error: "not_found" });
-    if (actor.role === "supervisor") {
+    if (isOfficeRole(actor.role)) {
       // ok
     } else if (actor.role === "client") {
       const link = await env.DB.prepare(`select 1 as ok from company_users where company_id = ? and user_id = ?`)
@@ -1211,7 +1212,7 @@ export async function handleBusiness(
       return json(200, { id: equipmentId });
     }
 
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     if (request.method === "DELETE") {
       const rental = await env.DB.prepare("select id from printer_rentals where equipment_id = ?")
         .bind(equipmentId).first();
@@ -1294,7 +1295,7 @@ export async function handleBusiness(
   if (request.method === "PUT" && companyAvatar) {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const companyId = decodeURIComponent(companyAvatar[1]!);
     const body = (await request.json().catch(() => null)) as { imageKey?: string | null } | null;
     const imageKey = body?.imageKey === undefined ? undefined : body.imageKey?.trim() || null;
@@ -1355,12 +1356,12 @@ export async function handleBusiness(
        left join locations l on l.id = t.location_id`;
     const scoped =
       table === "locations"
-        ? actor.role === "supervisor"
+        ? isOfficeRole(actor.role)
           ? locationSelect
           : actor.role === "client"
             ? `${locationSelect} join company_users cu on cu.company_id = t.company_id where cu.user_id = ?`
             : `${locationSelect} where 1 = 0`
-        : actor.role === "supervisor"
+        : isOfficeRole(actor.role)
           ? `${equipmentSelect} where t.archived_serial is null`
           : actor.role === "client"
             ? `${equipmentSelect} join company_users cu on cu.company_id = t.company_id where cu.user_id = ? and t.archived_serial is null`
@@ -1501,7 +1502,7 @@ export async function handleBusiness(
       longitude: location.longitude,
       captured_at: now,
     });
-    const scheduledAt = actor.role === "supervisor" ? body.scheduledAt?.trim() || null : null;
+    const scheduledAt = isOfficeRole(actor.role) ? body.scheduledAt?.trim() || null : null;
     await env.DB.prepare(
       `insert into tickets (id, number, type, company_id, location_id, equipment_id, visit_status, supply_status, scheduled_at, notes, urgency, parts_bringing_json, request_photos_json, location_snapshot_json, created_by, created_at, updated_at)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1537,7 +1538,7 @@ export async function handleBusiness(
     const typeLabel =
       body.type === "supplies" ? "Insumos" : body.type === "preventive" ? "Preventivo" : "Correctivo";
     const supervisors = await env.DB.prepare(
-      `select id from "user" where role = 'supervisor' and active = 1`,
+      `select id from "user" where role in ('supervisor', 'admin') and active = 1`,
     ).all<{ id: string }>();
     const title = "Nueva solicitud";
     const bodyText = [
@@ -1665,7 +1666,7 @@ export async function handleBusiness(
       return json(400, { error: "El mantenimiento preventivo no puede ser urgente" });
     }
     const scheduledAt =
-      actor.role === "supervisor" && body?.scheduledAt !== undefined ? body.scheduledAt?.trim() || null : undefined;
+      isOfficeRole(actor.role) && body?.scheduledAt !== undefined ? body.scheduledAt?.trim() || null : undefined;
     if (scheduledAt !== undefined) {
       if (
         existing.visit_status === "en_route" ||
@@ -1740,7 +1741,7 @@ export async function handleBusiness(
         .bind(ticket.company_id, actor.id)
         .first();
       if (!link) return forbid();
-    } else if (actor.role !== "supervisor" && ticket.technician_id !== actor.id) {
+    } else if (!isOfficeRole(actor.role) && ticket.technician_id !== actor.id) {
       return forbid();
     }
     if (ticket.visit_status !== "en_route" || !ticket.technician_id) {
@@ -1854,7 +1855,7 @@ export async function handleBusiness(
         env.DB.prepare(`insert into notifications (id, user_id, kind, title, body, ticket_id, created_at)
           select lower(hex(randomblob(16))), u.id, 'equipment_verification_reported',
             'Serie de impresora por revisar', ?, ?, ? from "user" u
-          where u.role = 'supervisor' and u.active = 1 and changes() = 1`)
+          where u.role in ('supervisor', 'admin') and u.active = 1 and changes() = 1`)
           .bind(`${ticket.number} · ${note}`, id, now),
       ]);
       return json(200, { status: "reported" });
@@ -1916,7 +1917,7 @@ export async function handleBusiness(
       }
     }
     const supervisorCancel =
-      actor.role === "supervisor" &&
+      isOfficeRole(actor.role) &&
       to === "cancelled" &&
       from !== "completed" &&
       from !== "delivered" &&
@@ -1996,7 +1997,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/assign/suggest") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as { latitude?: number; longitude?: number } | null;
     const { results } = await env.DB.prepare(
       `select t.user_id as id, t.specialty, t.active, t.last_assigned_at as lastAssignedAt,
@@ -2023,7 +2024,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/technicians") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const { results } = await env.DB.prepare(
       `select u.id, u.name, u.email, t.specialty, t.active
        from technicians t
@@ -2208,7 +2209,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/technician-locations") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const url = new URL(request.url);
     const technicianId = url.searchParams.get("technicianId")?.trim() || null;
     const locationSql = `select u.id as technician_id, u.name, l.latitude, l.longitude, l.accuracy, l.ticket_id, l.updated_at
@@ -2244,7 +2245,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/routes/cluster") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const { results } = await env.DB.prepare(
       `select t.id, l.latitude as lat, l.longitude as lng, t.urgency
        from tickets t join locations l on l.id = t.location_id
@@ -2259,7 +2260,7 @@ export async function handleBusiness(
   if (request.method === "POST" && path === "/v1/routes/publish") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const body = (await request.json().catch(() => null)) as {
       date?: string;
       groups?: Array<{
@@ -2472,7 +2473,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/routes/plan") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const date = new URL(request.url).searchParams.get("date")?.trim() || "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(400, { error: "Fecha inválida" });
     const row = await env.DB.prepare(
@@ -2548,7 +2549,7 @@ export async function handleBusiness(
     const body = (await request.json().catch(() => null)) as { key?: string; contentType?: string } | null;
     if (!body?.key || !body.contentType) return json(400, { error: "invalid_body" });
     if (body.key.startsWith("checkout-documents/")) {
-      if (actor.role !== "supervisor") return forbid();
+      if (!isOfficeRole(actor.role)) return forbid();
       if (!/^checkout-documents\/[a-f0-9-]{36}\.pdf$/.test(body.key) || body.contentType !== "application/pdf") {
         return json(400, { error: "Adjunta la factura o el contrato en PDF" });
       }
@@ -2573,12 +2574,12 @@ export async function handleBusiness(
     ) {
       return json(400, { error: "Tipo de imagen no permitido" });
     }
-    if ((body.key.startsWith("catalog/") || body.key.startsWith("contacts/")) && actor.role !== "supervisor") {
+    if ((body.key.startsWith("catalog/") || body.key.startsWith("contacts/")) && !isOfficeRole(actor.role)) {
       return forbid();
     }
     if (
       body.key.startsWith("profiles/") &&
-      actor.role !== "supervisor" &&
+      !isOfficeRole(actor.role) &&
       !body.key.startsWith(`profiles/${actor.id}/`)
     ) {
       return forbid();
@@ -2588,10 +2589,10 @@ export async function handleBusiness(
       const forTicket = /^tickets\/[^/]+\/(request|delivery)-/.test(body.key);
       if (!pending && !forTicket) return forbid();
       if (actor.role === "technician") return forbid();
-      if (/^tickets\/[^/]+\/delivery-/.test(body.key) && actor.role !== "supervisor") return forbid();
+      if (/^tickets\/[^/]+\/delivery-/.test(body.key) && !isOfficeRole(actor.role)) return forbid();
     }
     if (body.key.startsWith("returns/")) {
-      if (actor.role !== "supervisor") return forbid();
+      if (!isOfficeRole(actor.role)) return forbid();
       if (!/^returns\/[^/]+\/receipt-/.test(body.key)) return forbid();
       if (!/^image\/(jpeg|png|webp)$/.test(body.contentType)) {
         return json(400, { error: "Tipo de imagen no permitido" });
@@ -2649,10 +2650,10 @@ export async function handleBusiness(
       const actor = await requireActor(env, request);
       if (actor instanceof Response) return actor;
       if (key.startsWith("templates/") && actor.role !== "supervisor") return forbid();
-      if (key.startsWith("checkout-documents/") && actor.role !== "supervisor") return forbid();
+      if (key.startsWith("checkout-documents/") && !isOfficeRole(actor.role)) return forbid();
       const report = key.match(/^reports\/([^/]+)\//);
       if (report && !(await canSeeTicket(env.DB, actor, report[1]!))) return forbid();
-      if (key.startsWith("faces/") && actor.role !== "supervisor" && !key.startsWith(`faces/${actor.id}/`)) return forbid();
+      if (key.startsWith("faces/") && !isOfficeRole(actor.role) && !key.startsWith(`faces/${actor.id}/`)) return forbid();
     }
     const object = await getObject(env, key);
     if (!object) return json(404, { error: "not_found" });
@@ -2685,7 +2686,7 @@ export async function handleBusiness(
   if (request.method === "GET" && path === "/v1/visit-reports") {
     const actor = await requireActor(env, request);
     if (actor instanceof Response) return actor;
-    if (actor.role !== "supervisor") return forbid();
+    if (!isOfficeRole(actor.role)) return forbid();
     const { results } = await env.DB.prepare(
       `select vr.ticket_id, vr.status, vr.updated_at, vr.left_at, vr.arrived_at,
               vr.signer_name, vr.payment_method, vr.result, vr.output_docx_key,
@@ -2810,7 +2811,7 @@ export async function handleBusiness(
     if (actor instanceof Response) return actor;
     const ticketId = decodeURIComponent(reportPdfAttach[1]!);
     if (!(await canSeeTicket(env.DB, actor, ticketId))) return forbid();
-    if (actor.role !== "supervisor" && actor.role !== "technician") return forbid();
+    if (!isOfficeRole(actor.role) && actor.role !== "technician") return forbid();
     const body = (await request.json().catch(() => null)) as { outputPdfKey?: string } | null;
     const outputPdfKey = body?.outputPdfKey?.trim() || "";
     if (!outputPdfKey.startsWith(`reports/${ticketId}/`) || !outputPdfKey.endsWith(".pdf")) {
@@ -2887,7 +2888,7 @@ export async function handleBusiness(
         tech_signature_key?: string | null;
         output_docx_key?: string | null;
       }>();
-    if (existing?.status === "submitted" && actor.role !== "supervisor") {
+    if (existing?.status === "submitted" && !isOfficeRole(actor.role)) {
       return json(409, { error: "El informe ya fue enviado" });
     }
     const body = (await request.json().catch(() => null)) as {

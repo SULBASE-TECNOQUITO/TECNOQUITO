@@ -246,6 +246,7 @@ export function acceptMyTerms(
 const roleHome: Record<string, string> = {
   client: "/client",
   technician: "/tech",
+  admin: "/office",
   supervisor: "/office",
 };
 
@@ -284,7 +285,8 @@ export function postAuthRoute(
 const roleLabel: Record<string, string> = {
   client: "Cliente",
   technician: "Técnico",
-  supervisor: "Oficina",
+  admin: "Administrador",
+  supervisor: "Superadmin",
 };
 
 export function surfaceFor(role: string): string {
@@ -540,6 +542,38 @@ export type AdminAccessListItem = {
   email_verified: number | null;
   contact_active: number | null;
 };
+
+export type AdminAccount = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  emailVerified: boolean;
+  active: boolean;
+  createdAt: string;
+};
+
+export function loadAdmins(token: string): Promise<{ admins: AdminAccount[] }> {
+  return api("/v1/admin/admins", token);
+}
+
+export function createAdminAccount(
+  token: string,
+  body: { name: string; email: string; phone?: string | null },
+): Promise<AdminAccount & { inviteOk: boolean; message: string }> {
+  return api("/v1/admin/admins", token, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function setAdminAccountActive(
+  token: string,
+  userId: string,
+  active: boolean,
+): Promise<{ id: string; active: boolean }> {
+  return api(`/v1/admin/admins/${encodeURIComponent(userId)}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ active }),
+  });
+}
 
 export function loadAdminAccessList(token: string, q = ""): Promise<{ items: AdminAccessListItem[] }> {
   const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";

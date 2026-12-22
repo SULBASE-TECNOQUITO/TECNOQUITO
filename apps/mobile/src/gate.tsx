@@ -8,15 +8,20 @@ import { stitch } from "./theme";
 
 const MIN_BOOT_MS = 700;
 
-export function RoleGate({ allow, children }: { allow: string; children: ReactNode }) {
+export function RoleGate({ allow, children }: { allow: string | string[]; children: ReactNode }) {
+  const allowed = Array.isArray(allow) ? allow : [allow];
+  const allowsClient = allowed.includes("client");
+  const currentRole = currentProfile()?.role;
   // Para clientes, esperamos a loadMe antes de mostrar /client para evitar parpadeo si falta completar perfil.
-  const cachedMatch = allow !== "client" && currentProfile()?.role === allow;
+  const cachedMatch = !allowsClient && Boolean(currentRole && allowed.includes(currentRole));
   const [sessionReady, setSessionReady] = useState(cachedMatch);
   const [showBoot, setShowBoot] = useState(!cachedMatch);
   const bootOpacity = useRef(new Animated.Value(1)).current;
   const startedAt = useRef(Date.now());
+  const allowKey = allowed.join(",");
 
   useEffect(() => {
+    const allowedRoles = allowKey.split(",");
     void (async () => {
       const token = await readToken();
       if (!token) {
@@ -26,11 +31,11 @@ export function RoleGate({ allow, children }: { allow: string; children: ReactNo
       try {
         const session = await loadSession(token);
         rememberProfile(session);
-        if (session.role !== allow) {
+        if (!allowedRoles.includes(session.role)) {
           router.replace(homeFor(session.role) as "/");
           return;
         }
-        if (allow === "client") {
+        if (allowedRoles.includes("client")) {
           const me = await loadMe(token).catch(() => null);
           const next = postAuthRoute(me, session.role);
           if (next !== "/client") {
@@ -45,9 +50,10 @@ export function RoleGate({ allow, children }: { allow: string; children: ReactNo
         router.replace("/");
       }
     })();
-  }, [allow]);
+  }, [allowKey]);
 
-  const usesSurfaceBoot = allow === "client" || allow === "supervisor";
+  const usesSurfaceBoot =
+    allowed.includes("client") || allowed.includes("supervisor") || allowed.includes("admin");
 
   useEffect(() => {
     if (!sessionReady) return;

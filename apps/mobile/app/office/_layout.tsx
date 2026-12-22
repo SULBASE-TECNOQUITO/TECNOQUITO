@@ -4,11 +4,13 @@ import { Icon, useStitchTabOptions, tabIcons } from "../../src/chrome";
 import { ClientBootProvider, useClientBoot } from "../../src/client-boot";
 import { RoleGate } from "../../src/gate";
 import { OfficeDayProvider } from "../../src/office-day";
+import { currentProfile } from "../../src/session";
 
 function OfficeTabs() {
   const { booting, markHomeReady } = useClientBoot();
   const pathname = usePathname();
   const base = useStitchTabOptions();
+  const isSuperAdmin = currentProfile()?.role === "supervisor";
 
   // Deep link / ruta que no es Tickets: no esperar al home para quitar el boot.
   useEffect(() => {
@@ -36,7 +38,14 @@ function OfficeTabs() {
       <Tabs.Screen name="index" options={{ title: "Items", tabBarIcon: ({ color }) => <Icon name={tabIcons.tickets} size={22} color={color} /> }} />
       <Tabs.Screen name="clientes" options={{ title: "Clientes", tabBarIcon: ({ color }) => <Icon name={tabIcons.clientes} size={22} color={color} /> }} />
       <Tabs.Screen name="catalogo" options={{ title: "Inventario", tabBarIcon: ({ color }) => <Icon name={tabIcons.catalogo} size={22} color={color} /> }} />
-      <Tabs.Screen name="administracion" options={{ title: "Administración", tabBarIcon: ({ color }) => <Icon name="admin-panel-settings" size={22} color={color} /> }} />
+      <Tabs.Screen
+        name="administracion"
+        options={{
+          title: "Administración",
+          href: isSuperAdmin ? undefined : null,
+          tabBarIcon: ({ color }) => <Icon name="admin-panel-settings" size={22} color={color} />,
+        }}
+      />
       <Tabs.Screen name="perfil" options={{ title: "Perfil", tabBarIcon: ({ color }) => <Icon name={tabIcons.perfil} size={22} color={color} /> }} />
       <Tabs.Screen name="mapas" options={{ href: null, title: "Mapas" }} />
       <Tabs.Screen name="plantillas" options={{ href: null, title: "Plantillas" }} />
@@ -55,7 +64,7 @@ function OfficeTabs() {
 
 export default function OfficeLayout() {
   return (
-    <RoleGate allow="supervisor">
+    <RoleGate allow={["admin", "supervisor"]}>
       <ClientBootProvider>
         <OfficeDayProvider>
           <OfficeTabs />
