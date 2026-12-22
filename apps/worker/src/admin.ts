@@ -405,5 +405,240 @@ export async function handleAdmin(request: Request, env: Env): Promise<Response 
     return json(200, { linked: ok });
   }
 
+  if (request.method === "GET" && path === "/v1/admin/control") {
+    const supervisor = await requireSupervisor(env, request);
+    if (!supervisor) return json(403, { error: "forbidden" });
+    const roleFilter = (url.searchParams.get("role") ?? "all").trim().toLowerCase();
+    const areaFilter = (url.searchParams.get("area") ?? "all").trim().toLowerCase();
+    const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+    const rawLimit = Number(url.searchParams.get("limit") ?? 100);
+    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(10, Math.floor(rawLimit))) : 100;
+
+    type ControlItem = {
+      id: string;
+      area: "admin" | "tickets" | "inventory" | "rentals";
+      action: string;
+      summary: string;
+      detail: string | null;
+      actorId: string | null;
+      actorName: string;
+      actorRole: string;
+      ticketId: string | null;
+      at: string;
+    };
+
+    const ADMIN_LABELS: Record<string, string> = {
+      password_reset: "Envió enlace para restablecer contraseña",
+      resend_invite: "Reenvió invitación de acceso",
+      email_update: "Cambió el correo de acceso de un usuario",
+      contact_update: "Actualizó datos de contacto de un cliente",
+      company_legal: "Modificó datos legales de una empresa",
+      admin_create: "Asignó una nueva cuenta de administrador",
+      admin_enable: "Reactivó una cuenta de administrador",
+      admin_disable: "Desactivó una cuenta de administrador",
+    };
+
+    const TICKET_STATUS_LABELS: Record<string, string> = {
+      requested: "Solicitado",
+      scheduled: "Programado",
+      en_route: "En camino",
+      on_site: "En sitio",
+      completed: "Completado",
+      cancelled: "Cancelado",
+      preparing: "En preparación",
+      dispatched: "Despachado",
+      delivered: "Entregado",
+      equipment_verification_reported: "Reportó serie de impresora por revisar",
+      equipment_corrected: "Corrigió equipo en sitio",
+    };
+
+    const items: ControlItem[] = [];
+    const fetchAll = areaFilter === "all" || !areaFilter;
+
+    if (fetchAll || areaFilter === "admin") {
+      const { results } = await env.DB.prepare(
+        `select a.id, a.action, a.actor_user_id, a.target_user_id, a.meta_json, a.created_at,
+                u.name as actor_name, u.email as actor_email, u.role as actor_role,
+                t.name as target_name, t.email as target_email
+         from admin_audit a
+         left join "user" u on u.id = a.actor_user_id
+         left join "user" t on t.id = a.target_user_id
+         order by a.created_at desc
+         limit ?`,
+      ).bind(limit).all<{
+        id: string;
+        action: string;
+        actor_user_id: string;
+        target_user_id: string | null;
+        meta_json: string | null;
+        created_at: string;
+        actor_name: string | null;
+        actor_email: string | null;
+        actor_role: string | null;
+        target_name: string | null;
+        target_email: string | null;
+      }>();
+      for (const row of results) {
+        const label = ADMIN_LABELS[row.action] ?? row.action;
+        const target = row.target_name || row.target_email || null;
+        items.push({
+          id: `admin:${row.id}`,
+          area: "admin",
+          action: row.action,
+          summary: target ? `${label} (${target})` : label,
+          detail: row.meta_json,
+          actorId: row.actor_user_id,
+          actorName: row.actor_name || row.actor_email || "Sistema",
+          actorRole: row.actor_role || "supervisor",
+          ticketId: null,
+          at: row.created_at,
+        });
+      }
+    }
+
+    if (fetchAll || areaFilter === "tickets") {
+      const { results } = await env.DB.prepare(
+        `select e.id, e.ticket_id, e.status, e.at, e.actor_id, e.note,
+                u.name as actor_name, u.email as actor_email, u.role as actor_role,
+                t.number as ticket_number, c.name as company_name
+         from ticket_events e
+         left join "user" u on u.id = e.actor_id
+         left join tickets t on t.id = e.ticket_id
+         left join companies c on c.id = t.company_id
+         order by e.at desc
+         limit ?`,
+      ).bind(limit).all<{
+        id: string;
+        ticket_id: string;
+        status: string;
+        at: string;
+        actor_id: string | null;
+        note: string | null;
+        actor_name: string | null;
+        actor_email: string | null;
+        actor_role: string | null;
+        ticket_number: string | null;
+        company_name: string | null;
+      }>();
+      for (const row of results) {
+        const statusLabel = TICKET_STATUS_LABELS[row.status] ?? row.status;
+        const ref = [row.ticket_number, row.company_name].filter(Boolean).join(" · ");
+        items.push({
+          id: `ticket:${row.id}`,
+          area: "tickets",
+          action: row.status,
+          summary: ref ? `${ref} → ${statusLabel}` : `Ticket → ${statusLabel}`,
+          detail: row.note || null,
+          actorId: row.actor_id,
+          actorName: row.actor_name || row.actor_email || "Sistema",
+          actorRole: row.actor_role || "system",
+          ticketId: row.ticket_id,
+          at: row.at,
+        });
+      }
+    }
+
+    if (fetchAll || areaFilter === "inventory") {
+      const { results } = await env.DB.prepare(
+        `select m.id, m.product_id, m.actor_id, m.direction, m.quantity, m.serial, m.created_at,
+                p.name as product_name,
+                u.name as actor_name, u.email as actor_email, u.role as actor_role
+         from catalog_inventory_movements m
+         left join catalog_products p on p.id = m.product_id
+         left join "user" u on u.id = m.actor_id
+         order by m.created_at desc
+         limit ?`,
+      ).bind(limit).all<{
+        id: string;
+        product_id: string;
+        actor_id: string;
+        direction: number;
+        quantity: number;
+        serial: string | null;
+        created_at: string;
+        product_name: string | null;
+        actor_name: string | null;
+        actor_email: string | null;
+        actor_role: string | null;
+      }>();
+      for (const row of results) {
+        const verb = row.direction === 1 ? "Ingresó" : "Egresó";
+        const source = row.id.startsWith("excel:") ? "Importación Excel" : null;
+        const prod = row.product_name || row.product_id;
+        items.push({
+          id: `inv:${row.id}`,
+          area: "inventory",
+          action: row.direction === 1 ? "stock_in" : "stock_out",
+          summary: `${verb} ${row.quantity} × ${prod}${row.serial ? ` · N/S ${row.serial}` : ""}`,
+          detail: source,
+          actorId: row.actor_id,
+          actorName: row.actor_name || row.actor_email || "Sistema",
+          actorRole: row.actor_role || "supervisor",
+          ticketId: null,
+          at: row.created_at,
+        });
+      }
+    }
+
+    if (fetchAll || areaFilter === "rentals") {
+      const { results } = await env.DB.prepare(
+        `select e.id, e.rental_id, e.action, e.actor_id, e.created_at, e.previous_ends_on, e.ends_on,
+                r.serial, c.name as company_name,
+                u.name as actor_name, u.email as actor_email, u.role as actor_role
+         from printer_rental_events e
+         left join printer_rentals r on r.id = e.rental_id
+         left join companies c on c.id = r.company_id
+         left join "user" u on u.id = e.actor_id
+         order by e.created_at desc
+         limit ?`,
+      ).bind(limit).all<{
+        id: string;
+        rental_id: string;
+        action: string;
+        actor_id: string;
+        created_at: string;
+        previous_ends_on: string | null;
+        ends_on: string | null;
+        serial: string | null;
+        company_name: string | null;
+        actor_name: string | null;
+        actor_email: string | null;
+        actor_role: string | null;
+      }>();
+      for (const row of results) {
+        const label = row.action === "renew" ? "Renovó alquiler" : "Registró devolución";
+        const ref = [row.serial ? `N/S ${row.serial}` : null, row.company_name].filter(Boolean).join(" · ");
+        const detail = row.action === "renew" && row.ends_on ? `Nuevo fin: ${row.ends_on}` : null;
+        items.push({
+          id: `rental:${row.id}`,
+          area: "rentals",
+          action: row.action,
+          summary: ref ? `${label} (${ref})` : label,
+          detail,
+          actorId: row.actor_id,
+          actorName: row.actor_name || row.actor_email || "Sistema",
+          actorRole: row.actor_role || "supervisor",
+          ticketId: null,
+          at: row.created_at,
+        });
+      }
+    }
+
+    const filtered = items
+      .filter((item) => {
+        if (roleFilter && roleFilter !== "all" && item.actorRole !== roleFilter) return false;
+        if (!q) return true;
+        const hay = [item.actorName, item.actorRole, item.summary, item.detail, item.action]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      })
+      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+      .slice(0, limit);
+
+    return json(200, { events: filtered });
+  }
+
   return null;
 }

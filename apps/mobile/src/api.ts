@@ -541,6 +541,32 @@ export type AdminAccessListItem = {
   contact_active: number | null;
 };
 
+export type ControlEvent = {
+  id: string;
+  area: "admin" | "tickets" | "inventory" | "rentals";
+  action: string;
+  summary: string;
+  detail: string | null;
+  actorId: string | null;
+  actorName: string;
+  actorRole: string;
+  ticketId: string | null;
+  at: string;
+};
+
+export function loadControlEvents(
+  token: string,
+  params?: { role?: string; area?: string; q?: string; limit?: number },
+): Promise<{ events: ControlEvent[] }> {
+  const qs = new URLSearchParams();
+  if (params?.role && params.role !== "all") qs.set("role", params.role);
+  if (params?.area && params.area !== "all") qs.set("area", params.area);
+  if (params?.q?.trim()) qs.set("q", params.q.trim());
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return api(`/v1/admin/control${suffix}`, token);
+}
+
 export function loadAdminAccessList(token: string, q = ""): Promise<{ items: AdminAccessListItem[] }> {
   const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
   return api(`/v1/admin/companies/access${query}`, token);
